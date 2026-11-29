@@ -58,7 +58,7 @@ function NameInput({ unlockedSchools, onUnlockSchool }) {
       const studentSnap = await getDoc(studentRef);
       const encodedId = encodeURIComponent(studentDocId);
 
-      if (studentSnap.exists()) {
+      if (studentSnap.exists() && !studentSnap.data()?.inProgress) {
         navigate(`/profile/${classId}/${encodedId}`);
       } else {
         navigate(`/test/${classId}/${encodedId}`, {

@@ -394,21 +394,30 @@ function Admin() {
                                   <div className="grade-container">
                                     <span className="grade-label">{t.gradeLabel}</span>
                                     <span
-                                      className={`grade-value grade-${getGradeColor(student.grade)}`}
+                                      className={`grade-value grade-${getGradeColor(student.grade ?? 0)}`}
                                     >
-                                      {student.grade}%
+                                      {student.grade ?? 0}%
                                     </span>
                                     <div className="progress-bar">
                                       <div
                                         className={`progress-fill progress-${getGradeColor(
-                                          student.grade
+                                          student.grade ?? 0
                                         )}`}
-                                        style={{ width: `${student.grade}%` }}
+                                        style={{ width: `${student.grade ?? 0}%` }}
                                       />
                                     </div>
                                   </div>
-                                  {student.retakeAllowed && (
-                                    <span className="retake-badge">{t.retakeAllowedBadge}</span>
+                                  {student.inProgress ? (
+                                    <span className="inprogress-badge">
+                                      {t.inProgressBadge(
+                                        student.answers?.length || 0,
+                                        student.questionPlan?.length || DEFAULT_QUESTIONS_COUNT
+                                      )}
+                                    </span>
+                                  ) : (
+                                    student.retakeAllowed && (
+                                      <span className="retake-badge">{t.retakeAllowedBadge}</span>
+                                    )
                                   )}
                                 </>
                               )}

@@ -27,7 +27,18 @@ function Profile() {
   const handleRetake = async () => {
     if (data.retakeAllowed) {
       const studentRef = doc(db, `results/${classId}/students/${name}`);
-      await updateDoc(studentRef, { answeredQuestions: [], answers: [], grade: 0 });
+      await updateDoc(studentRef, {
+        answeredQuestions: [],
+        answers: [],
+        grade: 0,
+        inProgress: false,
+        completed: false,
+        questionPlan: [],
+        currentQuestionIndex: 0,
+        currentSelection: null,
+        accumulatedErrors: 0,
+      });
+      localStorage.removeItem(`testProgress:${classId}:${name}`);
       navigate(`/test/${classId}/${encodeURIComponent(name)}`);
     }
   };

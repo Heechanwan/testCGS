@@ -522,6 +522,20 @@ input:focus {
 }
 
 /* --- Test Specifics --- */
+.test-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(12, 12, 20, 0.35);
+  backdrop-filter: blur(2px);
+  z-index: 10;
+  pointer-events: none;
+  transition: background-color 0.3s ease;
+}
+
+[data-theme='dark'] .test-backdrop {
+  background: rgba(0, 0, 0, 0.52);
+}
+
 .test-header-meta {
   display: flex;
   justify-content: space-between;
@@ -956,6 +970,21 @@ input:focus {
   color: #81c784;
 }
 
+.inprogress-badge {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  background: rgba(255, 152, 0, 0.2);
+  color: #e65100;
+  font-weight: 600;
+}
+
+[data-theme='dark'] .inprogress-badge {
+  color: #ffb74d;
+}
+
 .student-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1217,25 +1246,4 @@ input:focus {
   60% { clip-path: inset(10% 0 80% 0); transform: translate(-5px, 5px); }
   80% { clip-path: inset(50% 0 30% 0); transform: translate(5px, -2px); }
   100% { clip-path: inset(20% 0 60% 0); transform: translate(-5px, 2px); }
-}
-
-.error-text-glitch {
-  position: fixed;
-  font-family: 'Courier New', monospace;
-  font-weight: 900;
-  z-index: 50;
-  pointer-events: none;
-  text-transform: uppercase;
-  animation: text-glitch 0.15s infinite;
-  mix-blend-mode: hard-light;
-  opacity: 0.6;
-}
-
-@keyframes text-glitch {
-  0% { text-shadow: 2px 2px #ff00ff, -2px -2px #00ffff; transform: skew(0deg); }
-  20% { text-shadow: -2px 2px #ff00ff, 2px -2px #00ffff; transform: skew(10deg); opacity: 0.8; }
-  40% { text-shadow: 2px -2px #ff00ff, -2px 2px #00ffff; transform: skew(-10deg); opacity: 1; }
-  60% { text-shadow: -2px -2px #ff00ff, 2px 2px #00ffff; transform: skew(5deg); opacity: 0.9; }
-  80% { text-shadow: 3px 0px #00ff00, -3px 0px #ff0000; transform: skew(-5deg); }
-  100% { text-shadow: 2px 2px #ff00ff, -2px -2px #00ffff; transform: skew(0deg); }
 }

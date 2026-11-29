@@ -20,6 +20,8 @@ const shuffleArray = (array) => {
   return arr;
 };
 
+const getProgressStorageKey = (classId, studentId) => `testProgress:${classId}:${studentId}`;
+
 function Test() {
   const { classId, name } = useParams();
   const location = useLocation();
@@ -39,9 +41,26 @@ function Test() {
   const [isCorrect, setIsCorrect] = useState(null);
   const [shake, setShake] = useState(false);
   const [screenGlitch, setScreenGlitch] = useState(false);
-  const [errorEffects, setErrorEffects] = useState([]);
   const [accumulatedErrors, setAccumulatedErrors] = useState(0);
   const [saving, setSaving] = useState(false);
+
+  const persistProgress = async (payload) => {
+    const storageKey = getProgressStorageKey(classId, name);
+    try {
+      const existingRaw = localStorage.getItem(storageKey);
+      const existing = existingRaw ? JSON.parse(existingRaw) : {};
+      localStorage.setItem(storageKey, JSON.stringify({ ...existing, ...payload }));
+    } catch {
+      // Ignore storage errors
+    }
+
+    try {
+      const studentRef = doc(db, `results/${classId}/students/${name}`);
+      await setDoc(studentRef, payload, { merge: true });
+    } catch (err) {
+      console.error('Ошибка сохранения прогресса:', err);
+    }
+  };
 
   useEffect(() => {
     const fetchQuestions = async () => {
@@ -56,6 +75,7 @@ function Test() {
         }
 
         const data = await response.json();
+        const pool = data[classId] || data.questions || [];
 
         let maxQuestions = DEFAULT_QUESTIONS_COUNT;
         try {
@@ -70,17 +90,85 @@ function Test() {
 
         const studentRef = doc(db, `results/${classId}/students/${name}`);
         const studentSnap = await getDoc(studentRef);
+        const firestoreData = studentSnap.exists() ? studentSnap.data() : null;
 
-        if (studentSnap.exists()) {
-          const studentData = studentSnap.data();
-          if (studentData.retakeAllowed === false) {
-            navigate(`/profile/${classId}/${encodeURIComponent(name)}`, { replace: true });
+        // Если тест уже завершен и пересдача не разрешена — переходим в профиль
+        if (firestoreData && !firestoreData.inProgress && firestoreData.retakeAllowed === false) {
+          navigate(`/profile/${classId}/${encodeURIComponent(name)}`, { replace: true });
+          return;
+        }
+
+        // Проверяем незавершенную сессию (приоритет у Firestore, затем localStorage)
+        let localData = null;
+        try {
+          const raw = localStorage.getItem(getProgressStorageKey(classId, name));
+          if (raw) localData = JSON.parse(raw);
+        } catch {
+          localData = null;
+        }
+
+        const resumeSource =
+          firestoreData?.inProgress && Array.isArray(firestoreData.questionPlan) && firestoreData.questionPlan.length > 0
+            ? firestoreData
+            : localData?.inProgress && Array.isArray(localData.questionPlan) && localData.questionPlan.length > 0
+              ? localData
+              : null;
+
+        if (resumeSource) {
+          const restoredQuestions = resumeSource.questionPlan
+            .map((item) => {
+              const q = pool[item.index];
+              if (!q) return null;
+              return {
+                ...q,
+                originalIndex: item.index,
+                answerOrder: item.order,
+                correctIndex: q.answers.indexOf(q.correct),
+              };
+            })
+            .filter(Boolean);
+
+          if (restoredQuestions.length > 0) {
+            const savedAnswers = Array.isArray(resumeSource.answers) ? resumeSource.answers : [];
+            const savedAnswered = Array.isArray(resumeSource.answeredQuestions)
+              ? resumeSource.answeredQuestions
+              : [];
+            const savedIndex = Math.min(
+              resumeSource.currentQuestionIndex ?? savedAnswers.length,
+              restoredQuestions.length - 1
+            );
+            const savedErrors = resumeSource.accumulatedErrors || 0;
+
+            setQuestions(restoredQuestions);
+            setAnswers(savedAnswers);
+            setAnsweredQuestions(savedAnswered);
+            setCurrentQuestionIndex(savedIndex);
+            setAccumulatedErrors(savedErrors);
+
+            if (
+              resumeSource.currentSelection &&
+              resumeSource.currentSelection.questionIndex === savedIndex
+            ) {
+              setSelectedAnswerIdx(resumeSource.currentSelection.origIdx);
+              setIsCorrect(resumeSource.currentSelection.isCorrect);
+            }
+
+            if (savedAnswers.length > 0) {
+              const correctCount = savedAnswers.filter((a) => a.correct).length;
+              window.dispatchEvent(
+                new CustomEvent('update-performance', {
+                  detail: { ratio: correctCount / savedAnswers.length },
+                })
+              );
+            }
+
+            setLoading(false);
             return;
           }
         }
 
-        const answered = studentSnap.exists() ? studentSnap.data().answeredQuestions || [] : [];
-        const pool = data[classId] || data.questions || [];
+        // Новый тест (или пересдача)
+        const answered = firestoreData?.answeredQuestions || [];
 
         let availableQuestions = pool
           .map((q, i) => ({ ...q, originalIndex: i }))
@@ -92,7 +180,6 @@ function Test() {
 
         availableQuestions = shuffleArray(availableQuestions).slice(0, maxQuestions);
 
-        // Перемешиваем индексы ответов, чтобы переключение RU <-> UZ сохраняло позиции и буквы A/B/C/D
         const prepared = availableQuestions.map((q) => {
           const indices = q.answers.map((_, idx) => idx);
           const correctIndex = q.answers.indexOf(q.correct);
@@ -102,6 +189,34 @@ function Test() {
             correctIndex,
           };
         });
+
+        const questionPlan = prepared.map((q) => ({
+          index: q.originalIndex,
+          order: q.answerOrder,
+        }));
+
+        const initialSession = {
+          name: studentName,
+          group: studentGroup,
+          school: classId,
+          inProgress: true,
+          completed: false,
+          retakeAllowed: true,
+          questionPlan,
+          answers: [],
+          answeredQuestions: answered,
+          currentQuestionIndex: 0,
+          currentSelection: null,
+          accumulatedErrors: 0,
+          updatedAt: new Date().toISOString(),
+        };
+
+        try {
+          localStorage.setItem(getProgressStorageKey(classId, name), JSON.stringify(initialSession));
+        } catch {
+          // Ignore storage errors
+        }
+        await setDoc(studentRef, initialSession, { merge: true });
 
         setQuestions(prepared);
         setAnsweredQuestions(answered);
@@ -114,7 +229,7 @@ function Test() {
     };
 
     fetchQuestions();
-  }, [classId, name, navigate]);
+  }, [classId, name, navigate, studentName, studentGroup]);
 
   useEffect(() => {
     return () => {
@@ -134,35 +249,30 @@ function Test() {
     );
     audio.play().catch((e) => console.error('Audio play failed', e));
 
+    let updatedErrors = accumulatedErrors;
     if (!isAnswerCorrect) {
-      const newErrorCount = accumulatedErrors + 1;
-      setAccumulatedErrors(newErrorCount);
+      updatedErrors = accumulatedErrors + 1;
+      setAccumulatedErrors(updatedErrors);
 
       setShake(true);
       setScreenGlitch(true);
 
-      const effects = [];
-      const numEffects = 5 + newErrorCount * 5;
-      const colors = ['#ff0000', '#00ff00', '#0000ff', '#ff00ff', '#00ffff', '#ffff00'];
-
-      for (let i = 0; i < numEffects; i++) {
-        effects.push({
-          id: i,
-          top: Math.random() * 100,
-          left: Math.random() * 100,
-          size: 1 + Math.random() * 3,
-          rotation: (Math.random() - 0.5) * 90,
-          color: colors[Math.floor(Math.random() * colors.length)],
-        });
-      }
-      setErrorEffects(effects);
-
       setTimeout(() => {
         setShake(false);
         setScreenGlitch(false);
-        setErrorEffects([]);
-      }, 800);
+      }, 650);
     }
+
+    // Сохраняем выбор сразу, чтобы возврат назад не сбрасывал текущий вопрос
+    persistProgress({
+      currentSelection: {
+        questionIndex: currentQuestionIndex,
+        origIdx,
+        isCorrect: isAnswerCorrect,
+      },
+      accumulatedErrors: updatedErrors,
+      updatedAt: new Date().toISOString(),
+    });
 
     const color = isAnswerCorrect ? '#4CAF50' : '#B3261E';
 
@@ -211,6 +321,7 @@ function Test() {
     const newAnsweredQuestions = [...answeredQuestions, currentQ.originalIndex];
 
     if (currentQuestionIndex + 1 < questions.length) {
+      const nextIndex = currentQuestionIndex + 1;
       setAnswers(newAnswers);
       setAnsweredQuestions(newAnsweredQuestions);
       setSelectedAnswerIdx(null);
@@ -221,8 +332,15 @@ function Test() {
 
       setShake(false);
       setScreenGlitch(false);
-      setErrorEffects([]);
-      setCurrentQuestionIndex(currentQuestionIndex + 1);
+      setCurrentQuestionIndex(nextIndex);
+
+      persistProgress({
+        answers: newAnswers,
+        answeredQuestions: newAnsweredQuestions,
+        currentQuestionIndex: nextIndex,
+        currentSelection: null,
+        updatedAt: new Date().toISOString(),
+      });
       return;
     }
 
@@ -241,12 +359,18 @@ function Test() {
           grade,
           answers: newAnswers,
           answeredQuestions: newAnsweredQuestions,
+          inProgress: false,
+          completed: true,
           retakeAllowed: false,
+          questionPlan: [],
+          currentQuestionIndex: 0,
+          currentSelection: null,
           updatedAt: new Date().toISOString(),
         },
         { merge: true }
       );
 
+      localStorage.removeItem(getProgressStorageKey(classId, name));
       navigate(`/profile/${classId}/${encodeURIComponent(name)}`);
     } catch (err) {
       console.error('Ошибка сохранения результата:', err);
@@ -258,19 +382,25 @@ function Test() {
 
   if (loading) {
     return (
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="centered">
-        <p>{t.loadingQuestions}</p>
-      </motion.div>
+      <>
+        <div className="test-backdrop" aria-hidden="true" />
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="centered">
+          <p>{t.loadingQuestions}</p>
+        </motion.div>
+      </>
     );
   }
 
   if (!questions.length) {
     return (
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="centered">
-        <h2>{t.noQuestionsTitle}</h2>
-        <p>{t.noQuestionsText}</p>
-        <button onClick={() => navigate('/')}>{t.toHome}</button>
-      </motion.div>
+      <>
+        <div className="test-backdrop" aria-hidden="true" />
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="centered">
+          <h2>{t.noQuestionsTitle}</h2>
+          <p>{t.noQuestionsText}</p>
+          <button onClick={() => navigate('/')}>{t.toHome}</button>
+        </motion.div>
+      </>
     );
   }
 
@@ -286,117 +416,103 @@ function Test() {
       : currentQuestion.answers;
 
   return (
-    <AnimatePresence mode="wait">
-      {screenGlitch && (
-        <div
-          className="screen-glitch-active"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            pointerEvents: 'none',
-            zIndex: 9000,
-          }}
-        />
-      )}
-
-      {errorEffects.map((effect) => (
-        <div
-          key={effect.id}
-          className="error-text-glitch"
-          style={{
-            top: `${effect.top}%`,
-            left: `${effect.left}%`,
-            fontSize: `${effect.size}rem`,
-            transform: `rotate(${effect.rotation}deg)`,
-            color: effect.color,
-            textShadow: `2px 2px 0px ${effect.color === '#ff0000' ? '#00ffff' : '#ff0000'}`,
-          }}
-        >
-          ERROR
-        </div>
-      ))}
-
-      <motion.div
-        key={currentQuestionIndex}
-        className={`centered test test-wide border-beam ${selectedAnswerIdx !== null ? 'active' : ''} ${
-          selectedAnswerIdx !== null ? (isCorrect ? 'beam-green' : 'beam-red') : ''
-        }`}
-        initial={{ opacity: 0, y: 20 }}
-        animate={shake ? { x: [-10, 10, -10, 10, 0] } : { opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -20 }}
-        transition={{ duration: 0.35 }}
-      >
-        <div className="test-header-meta">
-          <div className="student-meta-pill">
-            {classId} {studentGroup ? `• ${getGroupLabel(studentGroup, lang)}` : ''} • {studentName}
-          </div>
-          <div className="strike-counter">{t.strikesLabel(accumulatedErrors)}</div>
-        </div>
-
-        <div className="test-progress-track" aria-hidden="true">
-          <div className="test-progress-fill" style={{ width: `${progressPercent}%` }} />
-        </div>
-
-        <h2 className="question-counter">
-          {t.questionProgress(currentQuestionIndex + 1, questions.length)}
-        </h2>
-
-        <p className="question-text">{displayQuestion}</p>
-
-        {currentQuestion.code && (
-          <pre className="code-block">
-            <code>{currentQuestion.code}</code>
-          </pre>
+    <>
+      <div className="test-backdrop" aria-hidden="true" />
+      <AnimatePresence mode="wait">
+        {screenGlitch && (
+          <div
+            className="screen-glitch-active"
+            style={{
+              position: 'fixed',
+              inset: 0,
+              pointerEvents: 'none',
+              zIndex: 9000,
+            }}
+          />
         )}
 
-        <div className="answers-container">
-          {currentQuestion.answerOrder.map((origIdx, letterIdx) => {
-            const answerText = answerTexts[origIdx] ?? currentQuestion.answers[origIdx];
-            const letter = ANSWER_LETTERS[letterIdx] || String(letterIdx + 1);
-            const isSelected = selectedAnswerIdx === origIdx;
-            const isCodeAnswer = answerText.includes('\n');
-
-            return (
-              <label
-                key={origIdx}
-                className={`answer-option ${
-                  isSelected ? (isCorrect ? 'border-green' : 'border-red') : ''
-                }`}
-              >
-                <input
-                  type="radio"
-                  name={`answer-${currentQuestionIndex}`}
-                  checked={isSelected}
-                  onChange={(e) => handleAnswer(origIdx, e)}
-                  disabled={selectedAnswerIdx !== null}
-                />
-                <span className="answer-letter">{letter}</span>
-                {isCodeAnswer ? (
-                  <pre className="answer-code">
-                    <code>{answerText}</code>
-                  </pre>
-                ) : (
-                  <span className="answer-text">{answerText}</span>
-                )}
-              </label>
-            );
-          })}
-        </div>
-
-        <button
-          onClick={handleNext}
-          disabled={selectedAnswerIdx === null || saving}
-          className="full-width-btn"
-          style={{ marginTop: '1.25rem' }}
+        <motion.div
+          key={currentQuestionIndex}
+          className={`centered test test-wide border-beam ${selectedAnswerIdx !== null ? 'active' : ''} ${
+            selectedAnswerIdx !== null ? (isCorrect ? 'beam-green' : 'beam-red') : ''
+          }`}
+          initial={{ opacity: 0, y: 20 }}
+          animate={shake ? { x: [-10, 10, -10, 10, 0] } : { opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -20 }}
+          transition={{ duration: 0.35 }}
         >
-          {saving
-            ? t.saving
-            : currentQuestionIndex + 1 < questions.length
-              ? t.nextBtn
-              : t.finishBtn}
-        </button>
-      </motion.div>
-    </AnimatePresence>
+          <div className="test-header-meta">
+            <div className="student-meta-pill">
+              {classId} {studentGroup ? `• ${getGroupLabel(studentGroup, lang)}` : ''} • {studentName}
+            </div>
+            <div className="strike-counter">{t.strikesLabel(accumulatedErrors)}</div>
+          </div>
+
+          <div className="test-progress-track" aria-hidden="true">
+            <div className="test-progress-fill" style={{ width: `${progressPercent}%` }} />
+          </div>
+
+          <h2 className="question-counter">
+            {t.questionProgress(currentQuestionIndex + 1, questions.length)}
+          </h2>
+
+          <p className="question-text">{displayQuestion}</p>
+
+          {currentQuestion.code && (
+            <pre className="code-block">
+              <code>{currentQuestion.code}</code>
+            </pre>
+          )}
+
+          <div className="answers-container">
+            {currentQuestion.answerOrder.map((origIdx, letterIdx) => {
+              const answerText = answerTexts[origIdx] ?? currentQuestion.answers[origIdx];
+              const letter = ANSWER_LETTERS[letterIdx] || String(letterIdx + 1);
+              const isSelected = selectedAnswerIdx === origIdx;
+              const isCodeAnswer = answerText.includes('\n');
+
+              return (
+                <label
+                  key={origIdx}
+                  className={`answer-option ${
+                    isSelected ? (isCorrect ? 'border-green' : 'border-red') : ''
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name={`answer-${currentQuestionIndex}`}
+                    checked={isSelected}
+                    onChange={(e) => handleAnswer(origIdx, e)}
+                    disabled={selectedAnswerIdx !== null}
+                  />
+                  <span className="answer-letter">{letter}</span>
+                  {isCodeAnswer ? (
+                    <pre className="answer-code">
+                      <code>{answerText}</code>
+                    </pre>
+                  ) : (
+                    <span className="answer-text">{answerText}</span>
+                  )}
+                </label>
+              );
+            })}
+          </div>
+
+          <button
+            onClick={handleNext}
+            disabled={selectedAnswerIdx === null || saving}
+            className="full-width-btn"
+            style={{ marginTop: '1.25rem' }}
+          >
+            {saving
+              ? t.saving
+              : currentQuestionIndex + 1 < questions.length
+                ? t.nextBtn
+                : t.finishBtn}
+          </button>
+        </motion.div>
+      </AnimatePresence>
+    </>
   );
 }
 
