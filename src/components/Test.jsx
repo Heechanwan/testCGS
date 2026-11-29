@@ -1,8 +1,13 @@
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { motion, AnimatePresence } from 'framer-motion';
+import {
+  ANSWER_LETTERS,
+  DEFAULT_QUESTIONS_COUNT,
+  parseStudentDocId,
+} from '../schoolsConfig';
 
 // Функция перемешивания массива (Fisher-Yates)
 const shuffleArray = (array) => {
@@ -16,40 +21,50 @@ const shuffleArray = (array) => {
 
 function Test() {
   const { classId, name } = useParams();
-  const [questions, setQuestions] = useState([]); // Вопросы (с перемешанными ответами)
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const parsedStudent = parseStudentDocId(name, location.state || {});
+  const studentName = location.state?.studentName || parsedStudent.name;
+  const studentGroup = location.state?.studentGroup || parsedStudent.group;
+
+  const [questions, setQuestions] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
-  const [answers, setAnswers] = useState([]); // Массив ответов пользователя
-  const [answeredQuestions, setAnsweredQuestions] = useState([]); // Индексы отвеченных вопросов
+  const [answers, setAnswers] = useState([]);
+  const [answeredQuestions, setAnsweredQuestions] = useState([]);
   const [selectedAnswer, setSelectedAnswer] = useState(null);
   const [isCorrect, setIsCorrect] = useState(null);
   const [shake, setShake] = useState(false);
   const [screenGlitch, setScreenGlitch] = useState(false);
   const [errorEffects, setErrorEffects] = useState([]);
   const [accumulatedErrors, setAccumulatedErrors] = useState(0);
-  const navigate = useNavigate();
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     const fetchQuestions = async () => {
+      setLoading(true);
       try {
-        const response = await fetch(`/testCGS/questions.json`);
+        const response = await fetch(`${import.meta.env.BASE_URL}questions.json`);
         if (!response.ok) {
-          console.error("Failed to fetch questions.json");
+          console.error('Failed to fetch questions.json');
           setQuestions([]);
+          setLoading(false);
           return;
         }
 
         const data = await response.json();
 
-        // Fetch settings for max questions
-        let maxQuestions = Infinity;
+        // По умолчанию берем 15 случайных вопросов из 30
+        let maxQuestions = DEFAULT_QUESTIONS_COUNT;
         try {
           const settingsSnap = await getDoc(doc(db, 'settings', 'config'));
           if (settingsSnap.exists() && settingsSnap.data().maxQuestions) {
-            const limit = settingsSnap.data().maxQuestions[classId];
-            if (limit) maxQuestions = Number(limit);
+            const limit = Number(settingsSnap.data().maxQuestions[classId]);
+            if (limit > 0) maxQuestions = limit;
           }
         } catch (e) {
-          console.error("Error fetching settings, using defaults", e);
+          console.error('Error fetching settings, using default 15', e);
         }
 
         const studentRef = doc(db, `results/${classId}/students/${name}`);
@@ -57,29 +72,28 @@ function Test() {
 
         if (studentSnap.exists()) {
           const studentData = studentSnap.data();
-          // If the test was completed and retake is not explicitly allowed, redirect
           if (studentData.retakeAllowed === false) {
-            navigate('/');
+            navigate(`/profile/${classId}/${encodeURIComponent(name)}`, { replace: true });
             return;
           }
         }
 
         const answered = studentSnap.exists() ? studentSnap.data().answeredQuestions || [] : [];
+        const pool = data[classId] || data.questions || [];
 
-        let availableQuestions = (data[classId] || [])
+        let availableQuestions = pool
           .map((q, i) => ({ ...q, originalIndex: i }))
           .filter((q) => !answered.includes(q.originalIndex));
 
-        // Перемешиваем вопросы
-        availableQuestions = shuffleArray(availableQuestions);
-
-        // Ограничиваем количество вопросов согласно настройкам
-        if (availableQuestions.length > maxQuestions) {
-          availableQuestions = availableQuestions.slice(0, maxQuestions);
+        if (availableQuestions.length === 0 && pool.length > 0) {
+          availableQuestions = pool.map((q, i) => ({ ...q, originalIndex: i }));
         }
 
-        // Перемешиваем ответы в каждом вопросе
-        const questionsWithShuffledAnswers = availableQuestions.map(q => ({
+        // Перемешиваем вопросы и выбираем 15 случайных
+        availableQuestions = shuffleArray(availableQuestions).slice(0, maxQuestions);
+
+        // Перемешиваем варианты ответов, чтобы правильный вариант выпадал под разными буквами A/B/C/D
+        const questionsWithShuffledAnswers = availableQuestions.map((q) => ({
           ...q,
           answers: shuffleArray(q.answers),
         }));
@@ -87,15 +101,17 @@ function Test() {
         setQuestions(questionsWithShuffledAnswers);
         setAnsweredQuestions(answered);
       } catch (err) {
-        console.error("Error loading questions:", err);
+        console.error('Error loading questions:', err);
         setQuestions([]);
+      } finally {
+        setLoading(false);
       }
     };
 
     fetchQuestions();
-  }, [classId, name]);
+  }, [classId, name, navigate]);
 
-  // Reset mouse color and stop pulse on unmount
+  // Сброс эффектов при размонтировании
   useEffect(() => {
     return () => {
       window.dispatchEvent(new CustomEvent('update-mouse-color', { detail: { color: null } }));
@@ -110,9 +126,10 @@ function Test() {
     const isAnswerCorrect = answer === correctAnswer;
     setIsCorrect(isAnswerCorrect);
 
-    // Play sound
-    const audio = new Audio(isAnswerCorrect ? '/testCGS/correct.mp3' : '/testCGS/incorrect.mp3');
-    audio.play().catch(e => console.error("Audio play failed", e));
+    const audio = new Audio(
+      `${import.meta.env.BASE_URL}${isAnswerCorrect ? 'correct.mp3' : 'incorrect.mp3'}`
+    );
+    audio.play().catch((e) => console.error('Audio play failed', e));
 
     if (!isAnswerCorrect) {
       const newErrorCount = accumulatedErrors + 1;
@@ -121,10 +138,8 @@ function Test() {
       setShake(true);
       setScreenGlitch(true);
 
-      // Generate random error texts based on accumulated errors
       const effects = [];
-      // Start with 5, add 5 for each error
-      const numEffects = 5 + (newErrorCount * 5);
+      const numEffects = 5 + newErrorCount * 5;
       const colors = ['#ff0000', '#00ff00', '#0000ff', '#ff00ff', '#00ffff', '#ffff00'];
 
       for (let i = 0; i < numEffects; i++) {
@@ -132,9 +147,9 @@ function Test() {
           id: i,
           top: Math.random() * 100,
           left: Math.random() * 100,
-          size: 1 + Math.random() * 3, // Smaller size (1rem to 4rem)
+          size: 1 + Math.random() * 3,
           rotation: (Math.random() - 0.5) * 90,
-          color: colors[Math.floor(Math.random() * colors.length)]
+          color: colors[Math.floor(Math.random() * colors.length)],
         });
       }
       setErrorEffects(effects);
@@ -143,104 +158,121 @@ function Test() {
         setShake(false);
         setScreenGlitch(false);
         setErrorEffects([]);
-      }, 800); // Slightly longer
+      }, 800);
     }
 
     const color = isAnswerCorrect ? '#4CAF50' : '#B3261E';
 
-    // Trigger ripple effect and pulse
     if (event) {
-      // Get the label element (parent of the radio input)
       const label = event.target.closest('label');
       if (label) {
         const rect = label.getBoundingClientRect();
         const x = rect.left + rect.width / 2;
         const y = rect.top + rect.height / 2;
 
-        // Initial ripple
-        window.dispatchEvent(new CustomEvent('trigger-ripple', {
-          detail: { x, y, color }
-        }));
-
-        // Start pulsing from this location
-        window.dispatchEvent(new CustomEvent('start-pulse', {
-          detail: { x, y, color }
-        }));
+        window.dispatchEvent(new CustomEvent('trigger-ripple', { detail: { x, y, color } }));
+        window.dispatchEvent(new CustomEvent('start-pulse', { detail: { x, y, color } }));
       }
     }
 
-    // Update mouse trail color
-    window.dispatchEvent(new CustomEvent('update-mouse-color', {
-      detail: { color }
-    }));
+    window.dispatchEvent(new CustomEvent('update-mouse-color', { detail: { color } }));
 
-    // Update background color based on performance
-    // Calculate current ratio: (previous correct + current correct) / (total answered + 1)
-    const currentCorrectCount = answers.filter(a => a.correct).length + (isAnswerCorrect ? 1 : 0);
+    const currentCorrectCount = answers.filter((a) => a.correct).length + (isAnswerCorrect ? 1 : 0);
     const totalAnswered = answers.length + 1;
     const ratio = currentCorrectCount / totalAnswered;
 
-    window.dispatchEvent(new CustomEvent('update-performance', {
-      detail: { ratio }
-    }));
+    window.dispatchEvent(new CustomEvent('update-performance', { detail: { ratio } }));
   };
 
   const handleNext = async () => {
-    const newAnswers = [...answers, {
-      answer: selectedAnswer,
-      correct: isCorrect,
-      question: questions[currentQuestionIndex].question,
-      correctAnswer: questions[currentQuestionIndex].correct
-    }];
-    const newAnsweredQuestions = [...answeredQuestions, questions[currentQuestionIndex].originalIndex];
-    setAnswers(newAnswers);
-    setAnsweredQuestions(newAnsweredQuestions);
-    setSelectedAnswer(null);
-    setIsCorrect(null);
+    if (saving) return;
 
-    // Stop pulse and reset mouse color
-    window.dispatchEvent(new CustomEvent('stop-pulse'));
-    window.dispatchEvent(new CustomEvent('update-mouse-color', { detail: { color: null } }));
+    const currentQ = questions[currentQuestionIndex];
+    const selectedIndex = currentQ.answers.indexOf(selectedAnswer);
+    const selectedLetter = selectedIndex >= 0 ? ANSWER_LETTERS[selectedIndex] : '';
 
-    // Reset effects immediately
-    setShake(false);
-    setScreenGlitch(false);
-    setErrorEffects([]);
+    const newAnswers = [
+      ...answers,
+      {
+        answer: selectedAnswer,
+        letter: selectedLetter,
+        correct: isCorrect,
+        question: currentQ.question,
+        code: currentQ.code || '',
+        correctAnswer: currentQ.correct,
+      },
+    ];
+    const newAnsweredQuestions = [...answeredQuestions, currentQ.originalIndex];
 
     if (currentQuestionIndex + 1 < questions.length) {
+      setAnswers(newAnswers);
+      setAnsweredQuestions(newAnsweredQuestions);
+      setSelectedAnswer(null);
+      setIsCorrect(null);
+
+      window.dispatchEvent(new CustomEvent('stop-pulse'));
+      window.dispatchEvent(new CustomEvent('update-mouse-color', { detail: { color: null } }));
+
+      setShake(false);
+      setScreenGlitch(false);
+      setErrorEffects([]);
       setCurrentQuestionIndex(currentQuestionIndex + 1);
-    } else {
-      // Подсчёт оценки
-      const correctCount = newAnswers.filter(a => a.correct).length;
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const correctCount = newAnswers.filter((a) => a.correct).length;
       const grade = questions.length > 0 ? Math.round((correctCount / questions.length) * 100) : 0;
 
-      // Сохранение в Firebase
       const studentRef = doc(db, `results/${classId}/students/${name}`);
-      await setDoc(studentRef, {
-        grade,
-        answers: newAnswers,
-        answeredQuestions: newAnsweredQuestions,
-        retakeAllowed: false,
-      }, { merge: true });
+      await setDoc(
+        studentRef,
+        {
+          name: studentName,
+          group: studentGroup,
+          school: classId,
+          grade,
+          answers: newAnswers,
+          answeredQuestions: newAnsweredQuestions,
+          retakeAllowed: false,
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      );
 
-      navigate(`/profile/${classId}/${name}`);
+      navigate(`/profile/${classId}/${encodeURIComponent(name)}`);
+    } catch (err) {
+      console.error('Ошибка сохранения результата:', err);
+      alert('Не удалось сохранить результат. Проверьте интернет и попробуйте снова.');
+    } finally {
+      setSaving(false);
     }
   };
 
-  // Загрузка
+  if (loading) {
+    return (
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="centered">
+        <p>Загрузка вопросов...</p>
+      </motion.div>
+    );
+  }
+
   if (!questions.length) {
     return (
       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="centered">
-        <p>Загрузка вопросов... Если вопросов нет — все уже пройдены.</p>
+        <h2>Вопросы не найдены</h2>
+        <p>Не удалось загрузить вопросы или все вопросы уже пройдены.</p>
+        <button onClick={() => navigate('/')}>На главную</button>
       </motion.div>
     );
   }
 
   const currentQuestion = questions[currentQuestionIndex];
+  const progressPercent = ((currentQuestionIndex + 1) / questions.length) * 100;
 
   return (
     <AnimatePresence mode="wait">
-      {/* Glitch Overlay */}
       {screenGlitch && (
         <div
           className="screen-glitch-active"
@@ -248,12 +280,11 @@ function Test() {
             position: 'fixed',
             inset: 0,
             pointerEvents: 'none',
-            zIndex: 9000
+            zIndex: 9000,
           }}
         />
       )}
 
-      {/* Error Texts */}
       {errorEffects.map((effect) => (
         <div
           key={effect.id}
@@ -264,7 +295,7 @@ function Test() {
             fontSize: `${effect.size}rem`,
             transform: `rotate(${effect.rotation}deg)`,
             color: effect.color,
-            textShadow: `2px 2px 0px ${effect.color === '#ff0000' ? '#00ffff' : '#ff0000'}`
+            textShadow: `2px 2px 0px ${effect.color === '#ff0000' ? '#00ffff' : '#ff0000'}`,
           }}
         >
           ERROR
@@ -273,59 +304,81 @@ function Test() {
 
       <motion.div
         key={currentQuestionIndex}
-        className={`centered test border-beam ${selectedAnswer !== null ? 'active' : ''} ${selectedAnswer !== null ? (isCorrect ? 'beam-green' : 'beam-red') : ''
-          }`}
+        className={`centered test test-wide border-beam ${selectedAnswer !== null ? 'active' : ''} ${
+          selectedAnswer !== null ? (isCorrect ? 'beam-green' : 'beam-red') : ''
+        }`}
         initial={{ opacity: 0, y: 20 }}
         animate={shake ? { x: [-10, 10, -10, 10, 0] } : { opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: -20 }}
-        transition={{ duration: 0.4 }}
+        transition={{ duration: 0.35 }}
       >
-        <div style={{
-          position: 'absolute',
-          top: '-40px',
-          left: '0',
-          color: '#ff4444',
-          fontWeight: 'bold',
-          fontSize: '1.2rem',
-          fontFamily: 'monospace'
-        }}>
-          Страйков: {accumulatedErrors}
+        <div className="test-header-meta">
+          <div className="student-meta-pill">
+            {classId} {studentGroup ? `• ${studentGroup}` : ''} • {studentName}
+          </div>
+          <div className="strike-counter">Ошибок: {accumulatedErrors}</div>
         </div>
 
-        <h2>Вопрос {currentQuestionIndex + 1} из {questions.length}</h2>
-        <p>
-          {currentQuestion.question}
-        </p>
+        <div className="test-progress-track" aria-hidden="true">
+          <div className="test-progress-fill" style={{ width: `${progressPercent}%` }} />
+        </div>
 
-        <div>
-          {currentQuestion.answers.map((answer, index) => (
-            <label
-              key={index}
-              className={`answer-option ${selectedAnswer === answer
-                ? isCorrect
-                  ? 'border-green'
-                  : 'border-red'
-                : ''
+        <h2 className="question-counter">
+          Вопрос {currentQuestionIndex + 1} из {questions.length}
+        </h2>
+
+        <p className="question-text">{currentQuestion.question}</p>
+
+        {currentQuestion.code && (
+          <pre className="code-block">
+            <code>{currentQuestion.code}</code>
+          </pre>
+        )}
+
+        <div className="answers-container">
+          {currentQuestion.answers.map((answer, index) => {
+            const letter = ANSWER_LETTERS[index] || String(index + 1);
+            const isSelected = selectedAnswer === answer;
+            const isCodeAnswer = answer.includes('\n');
+
+            return (
+              <label
+                key={index}
+                className={`answer-option ${
+                  isSelected ? (isCorrect ? 'border-green' : 'border-red') : ''
                 }`}
-            >
-              <input
-                type="radio"
-                name={`answer-${currentQuestionIndex}`}
-                checked={selectedAnswer === answer}
-                onChange={(e) => handleAnswer(answer, e)}
-                disabled={selectedAnswer !== null}
-              />
-              <span>{answer}</span>
-            </label>
-          ))}
+              >
+                <input
+                  type="radio"
+                  name={`answer-${currentQuestionIndex}`}
+                  checked={isSelected}
+                  onChange={(e) => handleAnswer(answer, e)}
+                  disabled={selectedAnswer !== null}
+                />
+                <span className="answer-letter">{letter}</span>
+                {isCodeAnswer ? (
+                  <pre className="answer-code">
+                    <code>{answer}</code>
+                  </pre>
+                ) : (
+                  <span className="answer-text">{answer}</span>
+                )}
+              </label>
+            );
+          })}
         </div>
 
         <button
           onClick={handleNext}
-          disabled={selectedAnswer === null}
-          style={{ marginTop: '1.5rem' }}
+          disabled={selectedAnswer === null || saving}
+          className="full-width-btn"
+          style={{ marginTop: '1.25rem' }}
         >
-          {currentQuestionIndex + 1 < questions.length ? 'Далее' : 'Завершить тест'}
+          {saving
+            ? 'Сохранение...'
+            : currentQuestionIndex + 1 < questions.length
+              ? 'Далее'
+              : 'Завершить тест'}
         </button>
       </motion.div>
     </AnimatePresence>

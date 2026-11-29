@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Routes, Route, useNavigate, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, useNavigate, Navigate, useLocation, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 
 import ClassSelect from './components/ClassSelect';
@@ -11,42 +11,36 @@ import InteractiveBackground from './components/InteractiveBackground';
 import CopyrightInfo from './components/CopyrightInfo';
 import CustomCursor from './components/CustomCursor';
 import ThemeSelector from './components/ThemeSelector';
-import BackgroundGame from './components/BackgroundGame';
+import { SCHOOLS } from './schoolsConfig';
 
+const UNLOCKED_STORAGE_KEY = 'unlockedSchools';
 
-const HomeSelection = ({ navigate, onLogout, onStartGame }) => (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="centered">
-        <h2>Выберите действие</h2>
-        <div>
-            <button onClick={() => navigate('/classes')}>
-                Начать тестирование (Ученик)
-            </button>
-            <button onClick={() => navigate('/admin')} className="btn-info">
-                Панель Админа
-            </button>
-        </div>
-        <button
-            onClick={onLogout}
-            className="btn-danger"
-            style={{ marginTop: '30px' }}
-        >
-            Выход
-        </button>
-    </motion.div>
-);
-// -------------------------------------------------------------------------
+const SchoolProtectedRoute = ({ unlockedSchools, render }) => {
+    const { classId } = useParams();
+    const school = SCHOOLS[classId];
+
+    if (!school) {
+        return <Navigate to="/" replace />;
+    }
+
+    if (!unlockedSchools[classId]) {
+        return <Navigate to={`/name/${classId}`} replace />;
+    }
+
+    return render();
+};
 
 function App() {
-    const [passwordEntered, setPasswordEntered] = useState(() => {
-        return localStorage.getItem('auth') === 'true';
+    const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light');
+    const [palette, setPalette] = useState(() => localStorage.getItem('palette') || 'default');
+    const [unlockedSchools, setUnlockedSchools] = useState(() => {
+        try {
+            const saved = sessionStorage.getItem(UNLOCKED_STORAGE_KEY);
+            return saved ? JSON.parse(saved) : {};
+        } catch {
+            return {};
+        }
     });
-    const [theme, setTheme] = useState(() => {
-        return localStorage.getItem('theme') || 'light';
-    });
-    const [palette, setPalette] = useState(() => {
-        return localStorage.getItem('palette') || 'default';
-    });
-    const [gameMode, setGameMode] = useState(false);
 
     const navigate = useNavigate();
     const location = useLocation();
@@ -62,141 +56,106 @@ function App() {
     }, [palette]);
 
     useEffect(() => {
-        localStorage.setItem('auth', passwordEntered);
-    }, [passwordEntered]);
+        try {
+            sessionStorage.setItem(UNLOCKED_STORAGE_KEY, JSON.stringify(unlockedSchools));
+        } catch {
+            // Ignore storage errors in restricted environments
+        }
+    }, [unlockedSchools]);
 
     const toggleTheme = () => {
-        setTheme(prev => prev === 'light' ? 'dark' : 'light');
+        setTheme(prev => (prev === 'light' ? 'dark' : 'light'));
     };
 
-    const handlePasswordSubmit = (e) => {
-        e.preventDefault();
-        const password = e.target.password.value;
-        if (password === '9748') {
-            setPasswordEntered(true);
-            navigate('/home');
-        } else {
-            alert('Неверный пароль');
-        }
+    const handleUnlockSchool = (schoolId) => {
+        setUnlockedSchools(prev => ({ ...prev, [schoolId]: true }));
     };
 
-    const handleLogout = () => {
-        setPasswordEntered(false);
-        navigate('/');
-    };
-
-    const handleStartGame = () => {
-        setGameMode(true);
-    };
-
-    const handleCloseGame = () => {
-        setGameMode(false);
-    };
-
-    // Компонент для отображения формы входа
-    const PasswordForm = () => (
-        <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 1 }}
-            className="centered"
-        >
-            <form onSubmit={handlePasswordSubmit}>
-                <label>Введите пароль</label>
-                <input type="password" name="password" />
-                <button type="submit">Войти</button>
-            </form>
-            <ThemeSelector currentTheme={palette} onSelect={setPalette} />
-        </motion.div>
-    );
-
-    // Вспомогательный компонент для защиты роутов
-    const ProtectedRoute = ({ element }) => {
-        return passwordEntered ? element : <Navigate to="/" replace />;
-    };
-
-    // Logic for back button visibility
-    // Hide on: Login (/), Home (/home), Test (/test/...), Game mode
-    const showBackButton = !gameMode && location.pathname !== '/' &&
-        location.pathname !== '/home' &&
-        !location.pathname.startsWith('/test/');
-
-    // Hide theme toggle during test or game mode
-    const showThemeToggle = !gameMode && !location.pathname.startsWith('/test/');
-
-    // Show game button only on home page
-    const showGameButton = location.pathname === '/home' && !gameMode;
+    const showBackButton = location.pathname !== '/' && !location.pathname.startsWith('/test/');
+    const showThemeToggle = !location.pathname.startsWith('/test/');
+    const isHome = location.pathname === '/';
 
     return (
         <div className="app">
             <CustomCursor />
             <InteractiveBackground />
-            {!passwordEntered && <CopyrightInfo />}
-
-            {/* Game Mode */}
-            {gameMode && <BackgroundGame onClose={handleCloseGame} />}
+            {isHome && <CopyrightInfo />}
 
             {/* Navigation Controls */}
-            {!gameMode && (
-                <div style={{ position: 'fixed', top: '20px', right: '20px', zIndex: 1000, display: 'flex', gap: '10px' }}>
-                    {showBackButton && (
-                        <button onClick={() => navigate(-1)} style={{ margin: 0 }}>
-                            Назад
-                        </button>
-                    )}
-                    {showGameButton && (
-                        <button
-                            onClick={handleStartGame}
-                            style={{
-                                margin: 0,
-                                fontSize: '24px',
-                                padding: '8px 12px'
-                            }}
-                            title="Игровой режим"
-                        >
-                            🎮
-                        </button>
-                    )}
-                    {showThemeToggle && (
-                        <button onClick={toggleTheme} style={{ margin: 0 }}>
-                            {theme === 'light' ? '🌙' : '☀️'}
-                        </button>
-                    )}
-                </div>
-            )}
+            <div className="top-controls">
+                {showBackButton && (
+                    <button onClick={() => navigate(-1)} className="btn-control">
+                        Назад
+                    </button>
+                )}
+                {showThemeToggle && (
+                    <button onClick={toggleTheme} className="btn-control" title="Сменить тему">
+                        {theme === 'light' ? '🌙' : '☀️'}
+                    </button>
+                )}
+            </div>
 
-            {!gameMode && (
-                <Routes>
-                    {/* 1. Главная страница (форма входа) */}
-                    <Route path="/" element={passwordEntered ? <Navigate to="/home" replace /> : <PasswordForm />} />
+            <Routes>
+                {/* Главная страница: выбор школы KAIZEN / GLOBUS и переход в админку */}
+                <Route
+                    path="/"
+                    element={
+                        <ClassSelect
+                            palette={palette}
+                            onSelectPalette={setPalette}
+                            ThemeSelector={ThemeSelector}
+                        />
+                    }
+                />
+                <Route path="/classes" element={<Navigate to="/" replace />} />
+                <Route path="/home" element={<Navigate to="/" replace />} />
 
-                    {/* 2. Роуты, доступные ТОЛЬКО после успешного входа (Protected Routes) */}
+                {/* Панель администратора */}
+                <Route path="/admin" element={<Admin />} />
 
-                    {/* Домашняя страница (выбор Ученик/Админ) с кнопкой выхода */}
-                    <Route
-                        path="/home"
-                        element={<ProtectedRoute
-                            element={<HomeSelection navigate={navigate} onLogout={handleLogout} onStartGame={handleStartGame} />}
-                        />}
-                    />
+                {/* Вход по паролю школы + регистрация ученика */}
+                <Route
+                    path="/name/:classId"
+                    element={
+                        <NameInput
+                            unlockedSchools={unlockedSchools}
+                            onUnlockSchool={handleUnlockSchool}
+                        />
+                    }
+                />
 
-                    {/* Роут администратора */}
-                    <Route path="/admin" element={<ProtectedRoute element={<Admin />} />} />
+                {/* Тест и профиль защищены паролем выбранной школы */}
+                <Route
+                    path="/test/:classId/:name"
+                    element={
+                        <SchoolProtectedRoute
+                            unlockedSchools={unlockedSchools}
+                            render={() => <Test />}
+                        />
+                    }
+                />
+                <Route
+                    path="/profile/:classId/:name"
+                    element={
+                        <SchoolProtectedRoute
+                            unlockedSchools={unlockedSchools}
+                            render={() => <Profile />}
+                        />
+                    }
+                />
 
-                    {/* Роуты для учеников */}
-                    <Route path="/classes" element={<ProtectedRoute element={<ClassSelect />} />} />
-                    <Route path="/name/:classId" element={<ProtectedRoute element={<NameInput />} />} />
-                    <Route path="/test/:classId/:name" element={<ProtectedRoute element={<Test />} />} />
-                    <Route path="/profile/:classId/:name" element={<ProtectedRoute element={<Profile />} />} />
-
-                    {/* 3. Роут-заглушка для любых других ненайденных адресов (404) */}
-                    <Route path="*" element={<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="centered">
-                        <h2>404</h2>
-                        <p>Страница не найдена. <button onClick={() => navigate('/')}>На главную</button></p>
-                    </motion.div>} />
-
-                </Routes>
-            )}
+                {/* 404 */}
+                <Route
+                    path="*"
+                    element={
+                        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="centered">
+                            <h2>404</h2>
+                            <p>Страница не найдена.</p>
+                            <button onClick={() => navigate('/')}>На главную</button>
+                        </motion.div>
+                    }
+                />
+            </Routes>
         </div>
     );
 }

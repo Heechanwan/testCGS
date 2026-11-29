@@ -11,7 +11,7 @@ const CustomCursor = () => {
 
         const updateHoverState = (e) => {
             // Check if hovering over interactive elements
-            if (e.target.closest('button, a, input, label, .clickable')) {
+            if (e.target.closest('button, a, input, select, label, .clickable')) {
                 setIsHovering(true);
             } else {
                 setIsHovering(false);

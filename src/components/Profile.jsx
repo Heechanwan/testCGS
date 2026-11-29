@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { motion } from 'framer-motion';
+import { parseStudentDocId } from '../schoolsConfig';
 
 function Profile() {
   const { classId, name } = useParams();
@@ -12,14 +13,12 @@ function Profile() {
   useEffect(() => {
     const studentRef = doc(db, `results/${classId}/students/${name}`);
 
-    // Listen for real-time updates
     const unsubscribe = onSnapshot(studentRef, (docSnap) => {
       if (docSnap.exists()) {
         setData(docSnap.data());
       }
     });
 
-    // Cleanup listener on unmount
     return () => unsubscribe();
   }, [classId, name]);
 
@@ -27,45 +26,53 @@ function Profile() {
     if (data.retakeAllowed) {
       const studentRef = doc(db, `results/${classId}/students/${name}`);
       await updateDoc(studentRef, { answeredQuestions: [], answers: [], grade: 0 });
-      navigate(`/test/${classId}/${name}`);
+      navigate(`/test/${classId}/${encodeURIComponent(name)}`);
     }
   };
 
+  const parsed = parseStudentDocId(name, data);
+  const totalAnswers = Array.isArray(data.answers) ? data.answers.length : 0;
+  const correctAnswers = Array.isArray(data.answers)
+    ? data.answers.filter((a) => a.correct).length
+    : 0;
+
   return (
     <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      className="centered"
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="centered profile-card"
     >
-      <h2>Профиль: {name} (класс {classId})</h2>
-      <p>Оценка: {data.grade}%</p>
-      <div style={{ display: 'flex', gap: '1rem', marginTop: '1rem' }}>
+      <div className="school-pill">
+        {classId}
+        {parsed.group ? ` • ${parsed.group}` : ''}
+      </div>
+      <h2>{parsed.name}</h2>
+
+      <div className="profile-score-box">
+        <div className="profile-score-value">{data.grade ?? 0}%</div>
+        {totalAnswers > 0 && (
+          <div className="profile-score-sub">
+            Правильных ответов: {correctAnswers} из {totalAnswers}
+          </div>
+        )}
+      </div>
+
+      <div className="profile-actions">
         <button
           onClick={() => {
-            // Ensure all test effects are cleared
             window.dispatchEvent(new CustomEvent('stop-pulse'));
             window.dispatchEvent(new CustomEvent('update-mouse-color', { detail: { color: null } }));
             window.dispatchEvent(new CustomEvent('update-performance', { detail: { ratio: null } }));
             navigate('/');
           }}
-          style={{
-            backgroundColor: '#666',
-            color: 'white',
-            // Simple style to match existing
-            transition: 'all 0.3s ease'
-          }}
+          className="btn-info"
         >
           На главную
         </button>
         <button
           onClick={handleRetake}
           disabled={!data.retakeAllowed}
-          className={data.retakeAllowed ? 'btn-info' : ''}
-          style={{
-            transition: 'all 0.3s ease',
-            transform: data.retakeAllowed ? 'scale(1.05)' : 'scale(1)',
-            boxShadow: data.retakeAllowed ? 'var(--elevation-2)' : 'none'
-          }}
+          className={data.retakeAllowed ? '' : 'btn-disabled'}
         >
           {data.retakeAllowed ? 'Пересдать тест' : 'Пересдача недоступна'}
         </button>
