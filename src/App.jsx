@@ -12,6 +12,7 @@ import CopyrightInfo from './components/CopyrightInfo';
 import CustomCursor from './components/CustomCursor';
 import ThemeSelector from './components/ThemeSelector';
 import { SCHOOLS } from './schoolsConfig';
+import { useLanguage } from './i18nUtils';
 
 const UNLOCKED_STORAGE_KEY = 'unlockedSchools';
 
@@ -42,6 +43,7 @@ function App() {
         }
     });
 
+    const { lang, setLang, t } = useLanguage();
     const navigate = useNavigate();
     const location = useLocation();
 
@@ -81,22 +83,39 @@ function App() {
             <InteractiveBackground />
             {isHome && <CopyrightInfo />}
 
-            {/* Navigation Controls */}
+            {/* Top-right controls: Back, Theme, and ALWAYS-visible Language Switcher */}
             <div className="top-controls">
                 {showBackButton && (
                     <button onClick={() => navigate(-1)} className="btn-control">
-                        Назад
+                        {t.back}
                     </button>
                 )}
+
+                <div className="lang-switcher" role="group" aria-label="Language switch">
+                    <button
+                        type="button"
+                        onClick={() => setLang('ru')}
+                        className={`lang-btn ${lang === 'ru' ? 'active' : ''}`}
+                    >
+                        RU
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setLang('uz')}
+                        className={`lang-btn ${lang === 'uz' ? 'active' : ''}`}
+                    >
+                        UZ
+                    </button>
+                </div>
+
                 {showThemeToggle && (
-                    <button onClick={toggleTheme} className="btn-control" title="Сменить тему">
+                    <button onClick={toggleTheme} className="btn-control" title={t.themeTitle}>
                         {theme === 'light' ? '🌙' : '☀️'}
                     </button>
                 )}
             </div>
 
             <Routes>
-                {/* Главная страница: выбор школы KAIZEN / GLOBUS и переход в админку */}
                 <Route
                     path="/"
                     element={
@@ -110,10 +129,8 @@ function App() {
                 <Route path="/classes" element={<Navigate to="/" replace />} />
                 <Route path="/home" element={<Navigate to="/" replace />} />
 
-                {/* Панель администратора */}
                 <Route path="/admin" element={<Admin />} />
 
-                {/* Вход по паролю школы + регистрация ученика */}
                 <Route
                     path="/name/:classId"
                     element={
@@ -124,7 +141,6 @@ function App() {
                     }
                 />
 
-                {/* Тест и профиль защищены паролем выбранной школы */}
                 <Route
                     path="/test/:classId/:name"
                     element={
@@ -144,14 +160,13 @@ function App() {
                     }
                 />
 
-                {/* 404 */}
                 <Route
                     path="*"
                     element={
                         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="centered">
-                            <h2>404</h2>
-                            <p>Страница не найдена.</p>
-                            <button onClick={() => navigate('/')}>На главную</button>
+                            <h2>{t.notFoundTitle}</h2>
+                            <p>{t.notFoundText}</p>
+                            <button onClick={() => navigate('/')}>{t.toHome}</button>
                         </motion.div>
                     }
                 />

@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useLanguage } from '../i18nUtils';
 
 const CopyrightInfo = () => {
     const [isOpen, setIsOpen] = useState(false);
+    const { t } = useLanguage();
 
     return (
         <div style={{ position: 'fixed', bottom: '24px', right: '24px', zIndex: 2000 }}>
@@ -26,10 +28,10 @@ const CopyrightInfo = () => {
                             textAlign: 'left'
                         }}
                     >
-                        <h4 style={{ margin: '0 0 8px 0', fontSize: '0.9rem', color: 'var(--md-sys-color-primary)', textTransform: 'uppercase', letterSpacing: '1px' }}>Информация</h4>
+                        <h4 style={{ margin: '0 0 8px 0', fontSize: '0.9rem', color: 'var(--md-sys-color-primary)', textTransform: 'uppercase', letterSpacing: '1px' }}>{t.copyrightHeader}</h4>
                         <p style={{ margin: 0, fontSize: '1rem', lineHeight: '1.5', color: 'var(--md-sys-color-on-surface)' }}>
-                            Этот сайт принадлежит<br />
-                            <strong style={{ fontSize: '1.2rem', fontWeight: 500 }}>Кулдашеву Анвару</strong>
+                            {t.copyrightOwnerLabel}<br />
+                            <strong style={{ fontSize: '1.2rem', fontWeight: 500 }}>{t.copyrightOwnerName}</strong>
                         </p>
                     </motion.div>
                 )}
@@ -42,7 +44,7 @@ const CopyrightInfo = () => {
                 style={{
                     width: '56px',
                     height: '56px',
-                    borderRadius: '16px', // M3 Large FAB shape
+                    borderRadius: '16px',
                     border: 'none',
                     backgroundColor: 'var(--md-sys-color-primary-container)',
                     color: 'var(--md-sys-color-on-primary-container)',

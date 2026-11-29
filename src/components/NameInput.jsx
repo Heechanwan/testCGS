@@ -4,11 +4,13 @@ import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { motion } from 'framer-motion';
 import { SCHOOLS, buildStudentDocId } from '../schoolsConfig';
+import { useLanguage, getGroupLabel } from '../i18nUtils';
 
 function NameInput({ unlockedSchools, onUnlockSchool }) {
   const { classId } = useParams();
   const school = SCHOOLS[classId];
   const navigate = useNavigate();
+  const { lang, t } = useLanguage();
 
   const [schoolPassword, setSchoolPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
@@ -29,7 +31,7 @@ function NameInput({ unlockedSchools, onUnlockSchool }) {
       setPasswordError('');
       onUnlockSchool(classId);
     } else {
-      setPasswordError('Неверный пароль для школы ' + school.name);
+      setPasswordError('wrong_password');
     }
   };
 
@@ -38,12 +40,12 @@ function NameInput({ unlockedSchools, onUnlockSchool }) {
     const trimmedName = name.trim();
 
     if (!selectedGroup) {
-      setFormError('Выберите ваш класс / группу');
+      setFormError('select_class');
       return;
     }
 
     if (trimmedName.length < 2) {
-      setFormError('Введите настоящее имя и фамилию');
+      setFormError('enter_name');
       return;
     }
 
@@ -65,11 +67,20 @@ function NameInput({ unlockedSchools, onUnlockSchool }) {
       }
     } catch (err) {
       console.error('Ошибка проверки ученика:', err);
-      setFormError('Не удалось подключиться к базе. Попробуйте еще раз.');
+      setFormError('connection');
     } finally {
       setSubmitting(false);
     }
   };
+
+  const formErrorMessage =
+    formError === 'select_class'
+      ? t.errSelectClass
+      : formError === 'enter_name'
+        ? t.errEnterName
+        : formError === 'connection'
+          ? t.errConnection
+          : '';
 
   if (!isUnlocked) {
     return (
@@ -79,8 +90,8 @@ function NameInput({ unlockedSchools, onUnlockSchool }) {
         className="centered auth-card"
       >
         <div className="school-pill">{school.name}</div>
-        <h2>Вход в {school.name}</h2>
-        <p className="hero-subtitle">Введите пароль школы, чтобы перейти к регистрации</p>
+        <h2>{t.schoolAuthTitle(school.name)}</h2>
+        <p className="hero-subtitle">{t.schoolAuthSubtitle}</p>
 
         <form onSubmit={handlePasswordSubmit} className="stacked-form">
           <input
@@ -91,13 +102,15 @@ function NameInput({ unlockedSchools, onUnlockSchool }) {
               setSchoolPassword(e.target.value);
               if (passwordError) setPasswordError('');
             }}
-            placeholder="Пароль школы"
+            placeholder={t.schoolPasswordPlaceholder}
             autoFocus
             required
           />
-          {passwordError && <div className="form-error">{passwordError}</div>}
+          {passwordError && (
+            <div className="form-error">{t.schoolPasswordError(school.name)}</div>
+          )}
           <button type="submit" className="full-width-btn">
-            Войти
+            {t.loginBtn}
           </button>
         </form>
       </motion.div>
@@ -111,21 +124,17 @@ function NameInput({ unlockedSchools, onUnlockSchool }) {
       className="centered registration-card"
     >
       <div className="school-pill">{school.name}</div>
-      <h2>Регистрация на тест</h2>
+      <h2>{t.regTitle}</h2>
 
       <div className="nickname-warning" role="alert">
-        <div className="nickname-warning-title">⚠️ ВАЖНО / MUHIM</div>
-        <p className="nickname-warning-ru">
-          ЕСЛИ БУДЕТ НАПИСАН НИКНЕЙМ, А НЕ НАСТОЯЩЕЕ ИМЯ — ОЦЕНКА ЗА ТЕСТ ЗАСЧИТЫВАТЬСЯ НЕ БУДЕТ.
-        </p>
-        <p className="nickname-warning-uz">
-          AGAR HAQIQIY ISM O&apos;RNIGA NIKNEYM YOZILSA — TEST BAHOSI HISOBGA OLINMAYDI.
-        </p>
+        <div className="nickname-warning-title">{t.regWarningHeader}</div>
+        <p className="nickname-warning-ru">{t.regWarningRu}</p>
+        <p className="nickname-warning-uz">{t.regWarningUz}</p>
       </div>
 
       <form onSubmit={handleRegistrationSubmit} className="stacked-form">
         <div className="field-block">
-          <label className="field-label">Выберите класс ({school.name})</label>
+          <label className="field-label">{t.selectClassLabel(school.name)}</label>
           <div className="group-chips">
             {school.groups.map((grp) => (
               <button
@@ -137,7 +146,7 @@ function NameInput({ unlockedSchools, onUnlockSchool }) {
                 }}
                 className={`group-chip ${selectedGroup === grp ? 'selected' : ''}`}
               >
-                {grp}
+                {getGroupLabel(grp, lang)}
               </button>
             ))}
           </div>
@@ -145,7 +154,7 @@ function NameInput({ unlockedSchools, onUnlockSchool }) {
 
         <div className="field-block">
           <label className="field-label" htmlFor="student-name-input">
-            Настоящее имя и фамилия / Haqiqiy ism va familiya
+            {t.nameLabel}
           </label>
           <input
             id="student-name-input"
@@ -155,15 +164,15 @@ function NameInput({ unlockedSchools, onUnlockSchool }) {
               setName(e.target.value);
               if (formError) setFormError('');
             }}
-            placeholder="Например: Алишер Каримов"
+            placeholder={t.namePlaceholder}
             required
           />
         </div>
 
-        {formError && <div className="form-error">{formError}</div>}
+        {formErrorMessage && <div className="form-error">{formErrorMessage}</div>}
 
         <button type="submit" className="full-width-btn" disabled={submitting}>
-          {submitting ? 'Загрузка...' : 'Начать тест'}
+          {submitting ? t.loading : t.startTestBtn}
         </button>
       </form>
     </motion.div>

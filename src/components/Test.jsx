@@ -8,6 +8,7 @@ import {
   DEFAULT_QUESTIONS_COUNT,
   parseStudentDocId,
 } from '../schoolsConfig';
+import { useLanguage, getGroupLabel } from '../i18nUtils';
 
 // Функция перемешивания массива (Fisher-Yates)
 const shuffleArray = (array) => {
@@ -23,6 +24,7 @@ function Test() {
   const { classId, name } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const { lang, t } = useLanguage();
 
   const parsedStudent = parseStudentDocId(name, location.state || {});
   const studentName = location.state?.studentName || parsedStudent.name;
@@ -33,7 +35,7 @@ function Test() {
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [answers, setAnswers] = useState([]);
   const [answeredQuestions, setAnsweredQuestions] = useState([]);
-  const [selectedAnswer, setSelectedAnswer] = useState(null);
+  const [selectedAnswerIdx, setSelectedAnswerIdx] = useState(null);
   const [isCorrect, setIsCorrect] = useState(null);
   const [shake, setShake] = useState(false);
   const [screenGlitch, setScreenGlitch] = useState(false);
@@ -55,7 +57,6 @@ function Test() {
 
         const data = await response.json();
 
-        // По умолчанию берем 15 случайных вопросов из 30
         let maxQuestions = DEFAULT_QUESTIONS_COUNT;
         try {
           const settingsSnap = await getDoc(doc(db, 'settings', 'config'));
@@ -89,16 +90,20 @@ function Test() {
           availableQuestions = pool.map((q, i) => ({ ...q, originalIndex: i }));
         }
 
-        // Перемешиваем вопросы и выбираем 15 случайных
         availableQuestions = shuffleArray(availableQuestions).slice(0, maxQuestions);
 
-        // Перемешиваем варианты ответов, чтобы правильный вариант выпадал под разными буквами A/B/C/D
-        const questionsWithShuffledAnswers = availableQuestions.map((q) => ({
-          ...q,
-          answers: shuffleArray(q.answers),
-        }));
+        // Перемешиваем индексы ответов, чтобы переключение RU <-> UZ сохраняло позиции и буквы A/B/C/D
+        const prepared = availableQuestions.map((q) => {
+          const indices = q.answers.map((_, idx) => idx);
+          const correctIndex = q.answers.indexOf(q.correct);
+          return {
+            ...q,
+            answerOrder: shuffleArray(indices),
+            correctIndex,
+          };
+        });
 
-        setQuestions(questionsWithShuffledAnswers);
+        setQuestions(prepared);
         setAnsweredQuestions(answered);
       } catch (err) {
         console.error('Error loading questions:', err);
@@ -111,7 +116,6 @@ function Test() {
     fetchQuestions();
   }, [classId, name, navigate]);
 
-  // Сброс эффектов при размонтировании
   useEffect(() => {
     return () => {
       window.dispatchEvent(new CustomEvent('update-mouse-color', { detail: { color: null } }));
@@ -120,10 +124,9 @@ function Test() {
     };
   }, []);
 
-  const handleAnswer = (answer, event) => {
-    setSelectedAnswer(answer);
-    const correctAnswer = questions[currentQuestionIndex].correct;
-    const isAnswerCorrect = answer === correctAnswer;
+  const handleAnswer = (origIdx, event) => {
+    setSelectedAnswerIdx(origIdx);
+    const isAnswerCorrect = origIdx === questions[currentQuestionIndex].correctIndex;
     setIsCorrect(isAnswerCorrect);
 
     const audio = new Audio(
@@ -185,21 +188,24 @@ function Test() {
   };
 
   const handleNext = async () => {
-    if (saving) return;
+    if (saving || selectedAnswerIdx === null) return;
 
     const currentQ = questions[currentQuestionIndex];
-    const selectedIndex = currentQ.answers.indexOf(selectedAnswer);
-    const selectedLetter = selectedIndex >= 0 ? ANSWER_LETTERS[selectedIndex] : '';
+    const letterPos = currentQ.answerOrder.indexOf(selectedAnswerIdx);
+    const selectedLetter = letterPos >= 0 ? ANSWER_LETTERS[letterPos] : '';
 
     const newAnswers = [
       ...answers,
       {
-        answer: selectedAnswer,
+        answer: currentQ.answers[selectedAnswerIdx],
+        answer_uz: currentQ.answers_uz?.[selectedAnswerIdx] || currentQ.answers[selectedAnswerIdx],
         letter: selectedLetter,
         correct: isCorrect,
         question: currentQ.question,
+        question_uz: currentQ.question_uz || currentQ.question,
         code: currentQ.code || '',
         correctAnswer: currentQ.correct,
+        correctAnswer_uz: currentQ.correct_uz || currentQ.correct,
       },
     ];
     const newAnsweredQuestions = [...answeredQuestions, currentQ.originalIndex];
@@ -207,7 +213,7 @@ function Test() {
     if (currentQuestionIndex + 1 < questions.length) {
       setAnswers(newAnswers);
       setAnsweredQuestions(newAnsweredQuestions);
-      setSelectedAnswer(null);
+      setSelectedAnswerIdx(null);
       setIsCorrect(null);
 
       window.dispatchEvent(new CustomEvent('stop-pulse'));
@@ -244,7 +250,7 @@ function Test() {
       navigate(`/profile/${classId}/${encodeURIComponent(name)}`);
     } catch (err) {
       console.error('Ошибка сохранения результата:', err);
-      alert('Не удалось сохранить результат. Проверьте интернет и попробуйте снова.');
+      alert(t.saveErrorAlert);
     } finally {
       setSaving(false);
     }
@@ -253,7 +259,7 @@ function Test() {
   if (loading) {
     return (
       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="centered">
-        <p>Загрузка вопросов...</p>
+        <p>{t.loadingQuestions}</p>
       </motion.div>
     );
   }
@@ -261,15 +267,23 @@ function Test() {
   if (!questions.length) {
     return (
       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="centered">
-        <h2>Вопросы не найдены</h2>
-        <p>Не удалось загрузить вопросы или все вопросы уже пройдены.</p>
-        <button onClick={() => navigate('/')}>На главную</button>
+        <h2>{t.noQuestionsTitle}</h2>
+        <p>{t.noQuestionsText}</p>
+        <button onClick={() => navigate('/')}>{t.toHome}</button>
       </motion.div>
     );
   }
 
   const currentQuestion = questions[currentQuestionIndex];
   const progressPercent = ((currentQuestionIndex + 1) / questions.length) * 100;
+  const displayQuestion =
+    lang === 'uz' && currentQuestion.question_uz
+      ? currentQuestion.question_uz
+      : currentQuestion.question;
+  const answerTexts =
+    lang === 'uz' && Array.isArray(currentQuestion.answers_uz)
+      ? currentQuestion.answers_uz
+      : currentQuestion.answers;
 
   return (
     <AnimatePresence mode="wait">
@@ -304,8 +318,8 @@ function Test() {
 
       <motion.div
         key={currentQuestionIndex}
-        className={`centered test test-wide border-beam ${selectedAnswer !== null ? 'active' : ''} ${
-          selectedAnswer !== null ? (isCorrect ? 'beam-green' : 'beam-red') : ''
+        className={`centered test test-wide border-beam ${selectedAnswerIdx !== null ? 'active' : ''} ${
+          selectedAnswerIdx !== null ? (isCorrect ? 'beam-green' : 'beam-red') : ''
         }`}
         initial={{ opacity: 0, y: 20 }}
         animate={shake ? { x: [-10, 10, -10, 10, 0] } : { opacity: 1, y: 0 }}
@@ -314,9 +328,9 @@ function Test() {
       >
         <div className="test-header-meta">
           <div className="student-meta-pill">
-            {classId} {studentGroup ? `• ${studentGroup}` : ''} • {studentName}
+            {classId} {studentGroup ? `• ${getGroupLabel(studentGroup, lang)}` : ''} • {studentName}
           </div>
-          <div className="strike-counter">Ошибок: {accumulatedErrors}</div>
+          <div className="strike-counter">{t.strikesLabel(accumulatedErrors)}</div>
         </div>
 
         <div className="test-progress-track" aria-hidden="true">
@@ -324,10 +338,10 @@ function Test() {
         </div>
 
         <h2 className="question-counter">
-          Вопрос {currentQuestionIndex + 1} из {questions.length}
+          {t.questionProgress(currentQuestionIndex + 1, questions.length)}
         </h2>
 
-        <p className="question-text">{currentQuestion.question}</p>
+        <p className="question-text">{displayQuestion}</p>
 
         {currentQuestion.code && (
           <pre className="code-block">
@@ -336,14 +350,15 @@ function Test() {
         )}
 
         <div className="answers-container">
-          {currentQuestion.answers.map((answer, index) => {
-            const letter = ANSWER_LETTERS[index] || String(index + 1);
-            const isSelected = selectedAnswer === answer;
-            const isCodeAnswer = answer.includes('\n');
+          {currentQuestion.answerOrder.map((origIdx, letterIdx) => {
+            const answerText = answerTexts[origIdx] ?? currentQuestion.answers[origIdx];
+            const letter = ANSWER_LETTERS[letterIdx] || String(letterIdx + 1);
+            const isSelected = selectedAnswerIdx === origIdx;
+            const isCodeAnswer = answerText.includes('\n');
 
             return (
               <label
-                key={index}
+                key={origIdx}
                 className={`answer-option ${
                   isSelected ? (isCorrect ? 'border-green' : 'border-red') : ''
                 }`}
@@ -352,16 +367,16 @@ function Test() {
                   type="radio"
                   name={`answer-${currentQuestionIndex}`}
                   checked={isSelected}
-                  onChange={(e) => handleAnswer(answer, e)}
-                  disabled={selectedAnswer !== null}
+                  onChange={(e) => handleAnswer(origIdx, e)}
+                  disabled={selectedAnswerIdx !== null}
                 />
                 <span className="answer-letter">{letter}</span>
                 {isCodeAnswer ? (
                   <pre className="answer-code">
-                    <code>{answer}</code>
+                    <code>{answerText}</code>
                   </pre>
                 ) : (
-                  <span className="answer-text">{answer}</span>
+                  <span className="answer-text">{answerText}</span>
                 )}
               </label>
             );
@@ -370,15 +385,15 @@ function Test() {
 
         <button
           onClick={handleNext}
-          disabled={selectedAnswer === null || saving}
+          disabled={selectedAnswerIdx === null || saving}
           className="full-width-btn"
           style={{ marginTop: '1.25rem' }}
         >
           {saving
-            ? 'Сохранение...'
+            ? t.saving
             : currentQuestionIndex + 1 < questions.length
-              ? 'Далее'
-              : 'Завершить тест'}
+              ? t.nextBtn
+              : t.finishBtn}
         </button>
       </motion.div>
     </AnimatePresence>

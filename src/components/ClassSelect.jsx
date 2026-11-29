@@ -1,9 +1,11 @@
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { SCHOOLS, SCHOOL_IDS } from '../schoolsConfig';
+import { useLanguage } from '../i18nUtils';
 
 function ClassSelect({ palette, onSelectPalette, ThemeSelector }) {
   const navigate = useNavigate();
+  const { t } = useLanguage();
 
   return (
     <motion.div
@@ -12,11 +14,9 @@ function ClassSelect({ palette, onSelectPalette, ThemeSelector }) {
       transition={{ duration: 0.4 }}
       className="centered home-card"
     >
-      <div className="brand-badge">Python • School Test</div>
-      <h1 className="hero-title">School Test</h1>
-      <p className="hero-subtitle">
-        Выберите вашу школу для входа в тестирование
-      </p>
+      <div className="brand-badge">{t.homeBadge}</div>
+      <h1 className="hero-title">{t.homeTitle}</h1>
+      <p className="hero-subtitle">{t.homeSubtitle}</p>
 
       <div className="school-grid">
         {SCHOOL_IDS.map((schoolId, index) => {
@@ -35,7 +35,7 @@ function ClassSelect({ palette, onSelectPalette, ThemeSelector }) {
             >
               <span className="school-card-title">{school.name}</span>
               <span className="school-card-meta">
-                {school.groups.length} классов • Вход по паролю
+                {school.groups.length} {t.classesCountSuffix}
               </span>
             </motion.button>
           );
@@ -49,7 +49,7 @@ function ClassSelect({ palette, onSelectPalette, ThemeSelector }) {
         onClick={() => navigate('/admin')}
         className="btn-info admin-entry-btn"
       >
-        Панель Админа
+        {t.adminPanelBtn}
       </button>
 
       {ThemeSelector && (

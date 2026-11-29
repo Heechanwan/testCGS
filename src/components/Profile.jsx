@@ -4,11 +4,13 @@ import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { motion } from 'framer-motion';
 import { parseStudentDocId } from '../schoolsConfig';
+import { useLanguage, getGroupLabel } from '../i18nUtils';
 
 function Profile() {
   const { classId, name } = useParams();
   const [data, setData] = useState({ grade: 0, retakeAllowed: false });
   const navigate = useNavigate();
+  const { lang, t } = useLanguage();
 
   useEffect(() => {
     const studentRef = doc(db, `results/${classId}/students/${name}`);
@@ -44,7 +46,7 @@ function Profile() {
     >
       <div className="school-pill">
         {classId}
-        {parsed.group ? ` • ${parsed.group}` : ''}
+        {parsed.group ? ` • ${getGroupLabel(parsed.group, lang)}` : ''}
       </div>
       <h2>{parsed.name}</h2>
 
@@ -52,7 +54,7 @@ function Profile() {
         <div className="profile-score-value">{data.grade ?? 0}%</div>
         {totalAnswers > 0 && (
           <div className="profile-score-sub">
-            Правильных ответов: {correctAnswers} из {totalAnswers}
+            {t.correctCountText(correctAnswers, totalAnswers)}
           </div>
         )}
       </div>
@@ -67,14 +69,14 @@ function Profile() {
           }}
           className="btn-info"
         >
-          На главную
+          {t.toHome}
         </button>
         <button
           onClick={handleRetake}
           disabled={!data.retakeAllowed}
           className={data.retakeAllowed ? '' : 'btn-disabled'}
         >
-          {data.retakeAllowed ? 'Пересдать тест' : 'Пересдача недоступна'}
+          {data.retakeAllowed ? t.retakeBtn : t.retakeUnavailableBtn}
         </button>
       </div>
     </motion.div>

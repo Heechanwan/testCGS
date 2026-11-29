@@ -9,10 +9,12 @@ import {
   buildStudentDocId,
   parseStudentDocId,
 } from '../schoolsConfig';
+import { useLanguage, getGroupLabel } from '../i18nUtils';
 
 const ADMIN_PASSWORD = '97485031';
 
 function Admin() {
+  const { lang, t } = useLanguage();
   const [authenticated, setAuthenticated] = useState(false);
   const [students, setStudents] = useState({});
   const [password, setPassword] = useState('');
@@ -78,12 +80,12 @@ function Admin() {
     if (password === ADMIN_PASSWORD) {
       setAuthenticated(true);
     } else {
-      alert('Неверный пароль');
+      alert(t.wrongPasswordAlert);
     }
   };
 
   const handleDelete = async (schoolId, id) => {
-    if (!window.confirm(`Удалить ученика "${id}"?`)) return;
+    if (!window.confirm(t.deleteConfirm(id))) return;
     await deleteDoc(doc(db, `results/${schoolId}/students/${id}`));
     setStudents((prev) => ({
       ...prev,
@@ -117,7 +119,7 @@ function Admin() {
     const data = snap.data();
 
     if (!data) {
-      alert('Ошибка: данные не найдены');
+      alert(t.dataNotFoundError);
       return;
     }
 
@@ -158,10 +160,10 @@ function Admin() {
         { maxQuestions: questionLimits },
         { merge: true }
       );
-      alert('Настройки сохранены!');
+      alert(t.settingsSavedAlert);
     } catch (e) {
       console.error('Error saving settings: ', e);
-      alert('Ошибка при сохранении настроек');
+      alert(t.settingsErrorAlert);
     }
   };
 
@@ -212,25 +214,25 @@ function Admin() {
       closeModal();
     } catch (error) {
       console.error('Error saving results:', error);
-      alert('Ошибка при сохранении');
+      alert(t.saveResultsError);
     }
   };
 
   if (!authenticated) {
     return (
       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="centered auth-card">
-        <h2>Панель Админа</h2>
+        <h2>{t.adminPanelBtn}</h2>
         <form onSubmit={handleAuth} className="stacked-form">
           <input
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="Введите админ пароль"
+            placeholder={t.adminPasswordPlaceholder}
             autoFocus
             required
           />
           <button type="submit" className="full-width-btn">
-            Войти
+            {t.loginBtn}
           </button>
         </form>
       </motion.div>
@@ -239,12 +241,12 @@ function Admin() {
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="centered admin">
-      <h2 style={{ textAlign: 'center' }}>Админ панель — School Test</h2>
+      <h2 style={{ textAlign: 'center' }}>{t.adminTitle}</h2>
 
       <div className="admin-settings-card">
-        <h3 style={{ marginTop: 0, marginBottom: '0.5rem' }}>Настройки теста</h3>
+        <h3 style={{ marginTop: 0, marginBottom: '0.5rem' }}>{t.adminSettingsTitle}</h3>
         <p className="admin-settings-desc">
-          Количество случайных вопросов из 30 для каждой школы (по умолчанию {DEFAULT_QUESTIONS_COUNT}).
+          {t.adminSettingsDesc(DEFAULT_QUESTIONS_COUNT)}
         </p>
         <div className="admin-settings-row">
           {SCHOOL_IDS.map((schoolId) => (
@@ -261,7 +263,7 @@ function Admin() {
             </div>
           ))}
           <button onClick={saveSettings} className="btn-save-settings">
-            Сохранить настройки
+            {t.saveSettingsBtn}
           </button>
         </div>
       </div>
@@ -292,7 +294,7 @@ function Admin() {
                 <span className="accordion-icon">{openSchools[schoolId] ? '−' : '+'}</span>
                 <h3 style={{ margin: 0 }}>{school.name}</h3>
                 <span className="student-count">
-                  {allSchoolStudents.length} ученик(ов)
+                  {t.studentsCount(allSchoolStudents.length)}
                 </span>
               </div>
             </div>
@@ -311,7 +313,7 @@ function Admin() {
                       className={`filter-chip ${activeFilter === 'ALL' ? 'active' : ''}`}
                       onClick={() => setGroupFilters((prev) => ({ ...prev, [schoolId]: 'ALL' }))}
                     >
-                      Все ({allSchoolStudents.length})
+                      {t.filterAll} ({allSchoolStudents.length})
                     </button>
                     {school.groups.map((grp) => {
                       const count = allSchoolStudents.filter(
@@ -324,7 +326,7 @@ function Admin() {
                           className={`filter-chip ${activeFilter === grp ? 'active' : ''}`}
                           onClick={() => setGroupFilters((prev) => ({ ...prev, [schoolId]: grp }))}
                         >
-                          {grp} ({count})
+                          {getGroupLabel(grp, lang)} ({count})
                         </button>
                       );
                     })}
@@ -332,7 +334,7 @@ function Admin() {
 
                   {filteredStudents.length === 0 ? (
                     <p style={{ padding: '1.5rem', textAlign: 'center', margin: 0 }}>
-                      Пока нет результатов
+                      {t.noResultsYet}
                     </p>
                   ) : (
                     <div className="students-grid">
@@ -359,27 +361,29 @@ function Admin() {
                                     }
                                     autoFocus
                                     onClick={(e) => e.stopPropagation()}
-                                    placeholder="Новое имя"
+                                    placeholder={t.newNamePlaceholder}
                                   />
                                   <div className="edit-actions">
                                     <button
                                       onClick={() => handleEditName(schoolId, student)}
                                       className="btn-confirm"
                                     >
-                                      Сохранить
+                                      {t.saveBtn}
                                     </button>
                                     <button
                                       onClick={() => handleCancelEdit(schoolId, student.id)}
                                       className="btn-cancel"
                                     >
-                                      Отмена
+                                      {t.cancelBtn}
                                     </button>
                                   </div>
                                 </div>
                               ) : (
                                 <>
                                   {parsed.group && (
-                                    <span className="student-group-tag">{parsed.group}</span>
+                                    <span className="student-group-tag">
+                                      {getGroupLabel(parsed.group, lang)}
+                                    </span>
                                   )}
                                   <h4 className="student-name">
                                     {parsed.name}
@@ -388,7 +392,7 @@ function Admin() {
                                     {student.grade >= 80 && index === 2 && ' 🥉'}
                                   </h4>
                                   <div className="grade-container">
-                                    <span className="grade-label">Оценка:</span>
+                                    <span className="grade-label">{t.gradeLabel}</span>
                                     <span
                                       className={`grade-value grade-${getGradeColor(student.grade)}`}
                                     >
@@ -404,7 +408,7 @@ function Admin() {
                                     </div>
                                   </div>
                                   {student.retakeAllowed && (
-                                    <span className="retake-badge">Пересдача разрешена</span>
+                                    <span className="retake-badge">{t.retakeAllowedBadge}</span>
                                   )}
                                 </>
                               )}
@@ -421,9 +425,9 @@ function Admin() {
                                     });
                                   }}
                                   className="action-btn edit"
-                                  title="Править имя"
+                                  title={t.editTitle}
                                 >
-                                  Править
+                                  {t.editBtn}
                                 </button>
                                 <button
                                   onClick={(e) => {
@@ -431,9 +435,9 @@ function Admin() {
                                     handleCheck(schoolId, student);
                                   }}
                                   className="action-btn check"
-                                  title="Проверить ответы"
+                                  title={t.checkTitle}
                                 >
-                                  Проверить
+                                  {t.checkBtn}
                                 </button>
                                 <button
                                   onClick={(e) => {
@@ -441,9 +445,9 @@ function Admin() {
                                     handleDelete(schoolId, student.id);
                                   }}
                                   className="action-btn delete"
-                                  title="Удалить"
+                                  title={t.deleteBtn}
                                 >
-                                  Удалить
+                                  {t.deleteBtn}
                                 </button>
                                 <button
                                   onClick={(e) => {
@@ -457,13 +461,9 @@ function Admin() {
                                   className={`action-btn retake ${
                                     student.retakeAllowed ? 'active' : ''
                                   }`}
-                                  title={
-                                    student.retakeAllowed
-                                      ? 'Запретить пересдачу'
-                                      : 'Разрешить пересдачу'
-                                  }
+                                  title={student.retakeAllowed ? t.forbidTitle : t.allowTitle}
                                 >
-                                  {student.retakeAllowed ? 'Запретить' : 'Разрешить'}
+                                  {student.retakeAllowed ? t.forbidBtn : t.allowBtn}
                                 </button>
                               </div>
                             )}
@@ -497,7 +497,7 @@ function Admin() {
             >
               <div className="modal-header">
                 <h2>
-                  Проверка: {parseStudentDocId(selectedStudent.id, selectedStudent).name}
+                  {t.modalCheckTitle(parseStudentDocId(selectedStudent.id, selectedStudent).name)}
                 </h2>
                 <button onClick={closeModal} className="modal-close-btn">
                   ×
@@ -505,7 +505,7 @@ function Admin() {
               </div>
 
               <div className="modal-grade-row">
-                <label>Оценка (%):</label>
+                <label>{t.modalGradeLabel}</label>
                 <input
                   type="number"
                   value={editedGrade}
@@ -515,54 +515,67 @@ function Admin() {
 
               <div className="answers-list">
                 {editedAnswers.length === 0 ? (
-                  <p>Нет ответов для отображения</p>
+                  <p>{t.noAnswersToShow}</p>
                 ) : (
-                  editedAnswers.map((ans, index) => (
-                    <div
-                      key={index}
-                      className={`modal-answer-card ${ans.correct ? 'is-correct' : 'is-wrong'}`}
-                    >
-                      <div className="modal-question-title">
-                        {index + 1}. {ans.question || 'Текст вопроса не сохранен'}
-                      </div>
-                      {ans.code && (
-                        <pre className="code-block compact">
-                          <code>{ans.code}</code>
-                        </pre>
-                      )}
-                      <div className="modal-answer-body">
-                        <div>
-                          <div>
-                            <span className="muted-label">Выбрано: </span>
-                            <strong style={{ color: ans.correct ? '#4CAF50' : '#f44336' }}>
-                              {ans.letter ? `${ans.letter}) ` : ''}
-                              {ans.answer}
-                            </strong>
-                          </div>
-                          {ans.correctAnswer && !ans.correct && (
-                            <div style={{ marginTop: '4px' }}>
-                              <span className="muted-label">Правильный: </span>
-                              <span style={{ color: '#4CAF50' }}>{ans.correctAnswer}</span>
-                            </div>
-                          )}
+                  editedAnswers.map((ans, index) => {
+                    const qText =
+                      lang === 'uz' && ans.question_uz
+                        ? ans.question_uz
+                        : ans.question || t.questionTextMissing;
+                    const chosenText =
+                      lang === 'uz' && ans.answer_uz ? ans.answer_uz : ans.answer;
+                    const correctText =
+                      lang === 'uz' && ans.correctAnswer_uz
+                        ? ans.correctAnswer_uz
+                        : ans.correctAnswer;
+
+                    return (
+                      <div
+                        key={index}
+                        className={`modal-answer-card ${ans.correct ? 'is-correct' : 'is-wrong'}`}
+                      >
+                        <div className="modal-question-title">
+                          {index + 1}. {qText}
                         </div>
-                        <button
-                          onClick={() => toggleAnswerCorrectness(index)}
-                          className={`toggle-correct-btn ${ans.correct ? 'mark-wrong' : 'mark-right'}`}
-                        >
-                          {ans.correct ? 'Неверный' : 'Верный'}
-                        </button>
+                        {ans.code && (
+                          <pre className="code-block compact">
+                            <code>{ans.code}</code>
+                          </pre>
+                        )}
+                        <div className="modal-answer-body">
+                          <div>
+                            <div>
+                              <span className="muted-label">{t.selectedLabel}</span>
+                              <strong style={{ color: ans.correct ? '#4CAF50' : '#f44336' }}>
+                                {ans.letter ? `${ans.letter}) ` : ''}
+                                {chosenText}
+                              </strong>
+                            </div>
+                            {correctText && !ans.correct && (
+                              <div style={{ marginTop: '4px' }}>
+                                <span className="muted-label">{t.correctLabel}</span>
+                                <span style={{ color: '#4CAF50' }}>{correctText}</span>
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            onClick={() => toggleAnswerCorrectness(index)}
+                            className={`toggle-correct-btn ${ans.correct ? 'mark-wrong' : 'mark-right'}`}
+                          >
+                            {ans.correct ? t.markWrong : t.markRight}
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
 
               <div className="modal-footer">
                 <button onClick={closeModal} className="btn-info">
-                  Отмена
+                  {t.cancelBtn}
                 </button>
-                <button onClick={handleSaveResults}>Сохранить</button>
+                <button onClick={handleSaveResults}>{t.saveBtn}</button>
               </div>
             </motion.div>
           </motion.div>

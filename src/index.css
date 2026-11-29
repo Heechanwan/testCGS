@@ -146,12 +146,47 @@ body {
   right: 20px;
   z-index: 1000;
   display: flex;
+  align-items: center;
   gap: 10px;
 }
 
 .btn-control {
   margin: 0;
   padding: 10px 18px;
+}
+
+.lang-switcher {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--md-sys-color-surface);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  box-shadow: var(--elevation-1);
+  gap: 2px;
+}
+
+.lang-btn {
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  box-shadow: none;
+  letter-spacing: 0.5px;
+}
+
+.lang-btn:hover:not(:disabled) {
+  box-shadow: none;
+  transform: none;
+  background: var(--md-sys-color-surface-variant);
+}
+
+.lang-btn.active {
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
 }
 
 /* --- Custom Cursor --- */
