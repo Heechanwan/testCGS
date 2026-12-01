@@ -15,7 +15,9 @@ const ADMIN_PASSWORD = '97485031';
 
 function Admin() {
   const { lang, t } = useLanguage();
-  const [authenticated, setAuthenticated] = useState(false);
+  const [authenticated, setAuthenticated] = useState(
+    () => sessionStorage.getItem('adminAuthenticated') === 'true'
+  );
   const [students, setStudents] = useState({});
   const [password, setPassword] = useState('');
   const [editingName, setEditingName] = useState({});
@@ -23,6 +25,7 @@ function Admin() {
   const [openSchools, setOpenSchools] = useState({});
   const [groupFilters, setGroupFilters] = useState({});
   const [questionLimits, setQuestionLimits] = useState({});
+  const [refreshTick, setRefreshTick] = useState(0);
 
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [selectedSchool, setSelectedSchool] = useState(null);
@@ -69,7 +72,7 @@ function Admin() {
     fetchAll().catch((err) => {
       console.error('Ошибка загрузки:', err);
     });
-  }, [authenticated]);
+  }, [authenticated, refreshTick]);
 
   const toggleSchool = (schoolId) => {
     setOpenSchools((prev) => ({ ...prev, [schoolId]: !prev[schoolId] }));
@@ -78,10 +81,17 @@ function Admin() {
   const handleAuth = (e) => {
     e.preventDefault();
     if (password === ADMIN_PASSWORD) {
+      sessionStorage.setItem('adminAuthenticated', 'true');
       setAuthenticated(true);
     } else {
       alert(t.wrongPasswordAlert);
     }
+  };
+
+  const handleAdminLogout = () => {
+    sessionStorage.removeItem('adminAuthenticated');
+    setAuthenticated(false);
+    setPassword('');
   };
 
   const handleDelete = async (schoolId, id) => {
@@ -241,7 +251,17 @@ function Admin() {
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="centered admin">
-      <h2 style={{ textAlign: 'center' }}>{t.adminTitle}</h2>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '1rem' }}>
+        <h2 style={{ margin: 0 }}>{t.adminTitle}</h2>
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <button type="button" onClick={() => setRefreshTick((v) => v + 1)} className="btn-info" style={{ margin: 0 }}>
+            {t.refreshBtn}
+          </button>
+          <button type="button" onClick={handleAdminLogout} className="btn-danger" style={{ margin: 0 }}>
+            {t.logoutBtn}
+          </button>
+        </div>
+      </div>
 
       <div className="admin-settings-card">
         <h3 style={{ marginTop: 0, marginBottom: '0.5rem' }}>{t.adminSettingsTitle}</h3>
@@ -255,7 +275,7 @@ function Admin() {
               <input
                 type="number"
                 min="1"
-                max="30"
+                max="45"
                 value={questionLimits[schoolId] || ''}
                 onChange={(e) => handleLimitChange(schoolId, e.target.value)}
                 placeholder={String(DEFAULT_QUESTIONS_COUNT)}

@@ -8,6 +8,7 @@ import {
   DEFAULT_QUESTIONS_COUNT,
   parseStudentDocId,
 } from '../schoolsConfig';
+import { QUESTIONS, verifyAnswer, resolveCorrectIndex } from '../data/questionsData';
 import { useLanguage, getGroupLabel } from '../i18nUtils';
 
 // Функция перемешивания массива (Fisher-Yates)
@@ -63,19 +64,10 @@ function Test() {
   };
 
   useEffect(() => {
-    const fetchQuestions = async () => {
+    const initTest = async () => {
       setLoading(true);
       try {
-        const response = await fetch(`${import.meta.env.BASE_URL}questions.json`);
-        if (!response.ok) {
-          console.error('Failed to fetch questions.json');
-          setQuestions([]);
-          setLoading(false);
-          return;
-        }
-
-        const data = await response.json();
-        const pool = data[classId] || data.questions || [];
+        const pool = QUESTIONS;
 
         let maxQuestions = DEFAULT_QUESTIONS_COUNT;
         try {
@@ -98,19 +90,24 @@ function Test() {
           return;
         }
 
-        // Проверяем незавершенную сессию (приоритет у Firestore, затем localStorage)
+        // Приоритет всегда у Firestore; localStorage используется только если в Firestore еще нет записи
         let localData = null;
-        try {
-          const raw = localStorage.getItem(getProgressStorageKey(classId, name));
-          if (raw) localData = JSON.parse(raw);
-        } catch {
-          localData = null;
+        if (!firestoreData) {
+          try {
+            const raw = localStorage.getItem(getProgressStorageKey(classId, name));
+            if (raw) localData = JSON.parse(raw);
+          } catch {
+            localData = null;
+          }
         }
 
         const resumeSource =
           firestoreData?.inProgress && Array.isArray(firestoreData.questionPlan) && firestoreData.questionPlan.length > 0
             ? firestoreData
-            : localData?.inProgress && Array.isArray(localData.questionPlan) && localData.questionPlan.length > 0
+            : !firestoreData &&
+                localData?.inProgress &&
+                Array.isArray(localData.questionPlan) &&
+                localData.questionPlan.length > 0
               ? localData
               : null;
 
@@ -118,46 +115,59 @@ function Test() {
           const restoredQuestions = resumeSource.questionPlan
             .map((item) => {
               const q = pool[item.index];
-              if (!q) return null;
+              if (!q || !Array.isArray(item.order)) return null;
               return {
                 ...q,
                 originalIndex: item.index,
                 answerOrder: item.order,
-                correctIndex: q.answers.indexOf(q.correct),
               };
             })
             .filter(Boolean);
 
           if (restoredQuestions.length > 0) {
-            const savedAnswers = Array.isArray(resumeSource.answers) ? resumeSource.answers : [];
+            // Перепроверяем корректность каждого ответа по хэшу (защита от подмены localStorage)
+            const rawSavedAnswers = Array.isArray(resumeSource.answers) ? resumeSource.answers : [];
+            const verifiedAnswers = rawSavedAnswers.map((ans, idx) => {
+              const q = restoredQuestions[idx];
+              if (q && typeof ans.selectedOrigIdx === 'number') {
+                return { ...ans, correct: verifyAnswer(q, ans.selectedOrigIdx) };
+              }
+              return ans;
+            });
+
             const savedAnswered = Array.isArray(resumeSource.answeredQuestions)
               ? resumeSource.answeredQuestions
               : [];
             const savedIndex = Math.min(
-              resumeSource.currentQuestionIndex ?? savedAnswers.length,
+              resumeSource.currentQuestionIndex ?? verifiedAnswers.length,
               restoredQuestions.length - 1
             );
-            const savedErrors = resumeSource.accumulatedErrors || 0;
+            const savedErrors = verifiedAnswers.filter((a) => !a.correct).length;
 
             setQuestions(restoredQuestions);
-            setAnswers(savedAnswers);
+            setAnswers(verifiedAnswers);
             setAnsweredQuestions(savedAnswered);
             setCurrentQuestionIndex(savedIndex);
-            setAccumulatedErrors(savedErrors);
 
+            let extraError = 0;
             if (
               resumeSource.currentSelection &&
-              resumeSource.currentSelection.questionIndex === savedIndex
+              resumeSource.currentSelection.questionIndex === savedIndex &&
+              typeof resumeSource.currentSelection.origIdx === 'number'
             ) {
+              const currQ = restoredQuestions[savedIndex];
+              const selOk = verifyAnswer(currQ, resumeSource.currentSelection.origIdx);
               setSelectedAnswerIdx(resumeSource.currentSelection.origIdx);
-              setIsCorrect(resumeSource.currentSelection.isCorrect);
+              setIsCorrect(selOk);
+              if (!selOk) extraError = 1;
             }
+            setAccumulatedErrors(savedErrors + extraError);
 
-            if (savedAnswers.length > 0) {
-              const correctCount = savedAnswers.filter((a) => a.correct).length;
+            if (verifiedAnswers.length > 0) {
+              const correctCount = verifiedAnswers.filter((a) => a.correct).length;
               window.dispatchEvent(
                 new CustomEvent('update-performance', {
-                  detail: { ratio: correctCount / savedAnswers.length },
+                  detail: { ratio: correctCount / verifiedAnswers.length },
                 })
               );
             }
@@ -167,26 +177,29 @@ function Test() {
           }
         }
 
-        // Новый тест (или пересдача)
+        // Новый тест (или разрешенная админом пересдача)
         const answered = firestoreData?.answeredQuestions || [];
 
         let availableQuestions = pool
           .map((q, i) => ({ ...q, originalIndex: i }))
           .filter((q) => !answered.includes(q.originalIndex));
 
-        if (availableQuestions.length === 0 && pool.length > 0) {
-          availableQuestions = pool.map((q, i) => ({ ...q, originalIndex: i }));
+        if (availableQuestions.length < maxQuestions && pool.length > 0) {
+          const rest = shuffleArray(
+            pool
+              .map((q, i) => ({ ...q, originalIndex: i }))
+              .filter((q) => answered.includes(q.originalIndex))
+          );
+          availableQuestions = [...shuffleArray(availableQuestions), ...rest].slice(0, maxQuestions);
+        } else {
+          availableQuestions = shuffleArray(availableQuestions).slice(0, maxQuestions);
         }
-
-        availableQuestions = shuffleArray(availableQuestions).slice(0, maxQuestions);
 
         const prepared = availableQuestions.map((q) => {
           const indices = q.answers.map((_, idx) => idx);
-          const correctIndex = q.answers.indexOf(q.correct);
           return {
             ...q,
             answerOrder: shuffleArray(indices),
-            correctIndex,
           };
         });
 
@@ -201,7 +214,7 @@ function Test() {
           school: classId,
           inProgress: true,
           completed: false,
-          retakeAllowed: true,
+          retakeAllowed: false, // Запрещаем пересдачу до явного разрешения админа
           questionPlan,
           answers: [],
           answeredQuestions: answered,
@@ -221,14 +234,14 @@ function Test() {
         setQuestions(prepared);
         setAnsweredQuestions(answered);
       } catch (err) {
-        console.error('Error loading questions:', err);
+        console.error('Error initializing test:', err);
         setQuestions([]);
       } finally {
         setLoading(false);
       }
     };
 
-    fetchQuestions();
+    initTest();
   }, [classId, name, navigate, studentName, studentGroup]);
 
   useEffect(() => {
@@ -240,8 +253,12 @@ function Test() {
   }, []);
 
   const handleAnswer = (origIdx, event) => {
+    if (selectedAnswerIdx !== null) return;
+
+    const currentQ = questions[currentQuestionIndex];
+    const isAnswerCorrect = verifyAnswer(currentQ, origIdx);
+
     setSelectedAnswerIdx(origIdx);
-    const isAnswerCorrect = origIdx === questions[currentQuestionIndex].correctIndex;
     setIsCorrect(isAnswerCorrect);
 
     const audio = new Audio(
@@ -263,12 +280,10 @@ function Test() {
       }, 650);
     }
 
-    // Сохраняем выбор сразу, чтобы возврат назад не сбрасывал текущий вопрос
     persistProgress({
       currentSelection: {
         questionIndex: currentQuestionIndex,
         origIdx,
-        isCorrect: isAnswerCorrect,
       },
       accumulatedErrors: updatedErrors,
       updatedAt: new Date().toISOString(),
@@ -303,19 +318,24 @@ function Test() {
     const currentQ = questions[currentQuestionIndex];
     const letterPos = currentQ.answerOrder.indexOf(selectedAnswerIdx);
     const selectedLetter = letterPos >= 0 ? ANSWER_LETTERS[letterPos] : '';
+    const verifiedCorrect = verifyAnswer(currentQ, selectedAnswerIdx);
+    const correctIdx = resolveCorrectIndex(currentQ);
 
     const newAnswers = [
       ...answers,
       {
+        questionId: currentQ.id,
+        selectedOrigIdx: selectedAnswerIdx,
         answer: currentQ.answers[selectedAnswerIdx],
         answer_uz: currentQ.answers_uz?.[selectedAnswerIdx] || currentQ.answers[selectedAnswerIdx],
         letter: selectedLetter,
-        correct: isCorrect,
+        correct: verifiedCorrect,
         question: currentQ.question,
         question_uz: currentQ.question_uz || currentQ.question,
         code: currentQ.code || '',
-        correctAnswer: currentQ.correct,
-        correctAnswer_uz: currentQ.correct_uz || currentQ.correct,
+        correctAnswer: correctIdx >= 0 ? currentQ.answers[correctIdx] : '',
+        correctAnswer_uz:
+          correctIdx >= 0 ? currentQ.answers_uz?.[correctIdx] || currentQ.answers[correctIdx] : '',
       },
     ];
     const newAnsweredQuestions = [...answeredQuestions, currentQ.originalIndex];
@@ -346,8 +366,17 @@ function Test() {
 
     setSaving(true);
     try {
-      const correctCount = newAnswers.filter((a) => a.correct).length;
-      const grade = questions.length > 0 ? Math.round((correctCount / questions.length) * 100) : 0;
+      // Финальный пересчет оценки строго по хэшу ответов
+      const verifiedFinalAnswers = newAnswers.map((ans, idx) => {
+        const q = questions[idx];
+        if (q && typeof ans.selectedOrigIdx === 'number') {
+          return { ...ans, correct: verifyAnswer(q, ans.selectedOrigIdx) };
+        }
+        return ans;
+      });
+      const correctCount = verifiedFinalAnswers.filter((a) => a.correct).length;
+      const grade =
+        questions.length > 0 ? Math.round((correctCount / questions.length) * 100) : 0;
 
       const studentRef = doc(db, `results/${classId}/students/${name}`);
       await setDoc(
@@ -357,7 +386,7 @@ function Test() {
           group: studentGroup,
           school: classId,
           grade,
-          answers: newAnswers,
+          answers: verifiedFinalAnswers,
           answeredQuestions: newAnsweredQuestions,
           inProgress: false,
           completed: true,

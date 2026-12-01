@@ -17,15 +17,20 @@ function Profile() {
 
     const unsubscribe = onSnapshot(studentRef, (docSnap) => {
       if (docSnap.exists()) {
-        setData(docSnap.data());
+        const docData = docSnap.data();
+        if (docData.inProgress && !docData.completed) {
+          navigate(`/test/${classId}/${encodeURIComponent(name)}`, { replace: true });
+          return;
+        }
+        setData(docData);
       }
     });
 
     return () => unsubscribe();
-  }, [classId, name]);
+  }, [classId, name, navigate]);
 
   const handleRetake = async () => {
-    if (data.retakeAllowed) {
+    if (data.retakeAllowed && !data.inProgress) {
       const studentRef = doc(db, `results/${classId}/students/${name}`);
       await updateDoc(studentRef, {
         answeredQuestions: [],
@@ -33,6 +38,7 @@ function Profile() {
         grade: 0,
         inProgress: false,
         completed: false,
+        retakeAllowed: false,
         questionPlan: [],
         currentQuestionIndex: 0,
         currentSelection: null,

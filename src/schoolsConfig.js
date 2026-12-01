@@ -18,7 +18,7 @@ export const DEFAULT_QUESTIONS_COUNT = 15;
 export const ANSWER_LETTERS = ['A', 'B', 'C', 'D'];
 
 export const buildStudentDocId = (name, group) => {
-  const safeName = name.trim().replace(/\//g, '-');
+  const safeName = name.trim().replace(/\s+/g, ' ').replace(/\//g, '-');
   return group ? `${safeName} (${group})` : safeName;
 };
 
